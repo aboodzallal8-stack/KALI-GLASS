@@ -47,7 +47,7 @@ Removing the app does not change your desktop back. To do that, first open **Bac
 | Page | What it does |
 |---|---|
 | Dashboard | Processor, memory, graphics card, disk and network, read live |
-| Glass shell | Real refracting glass on the desktop: your own XFCE panel split into three floating pieces, a dock, and cards for music, weather and the computer itself |
+| Glass shell | Real refracting glass on the desktop: your own XFCE panel split into three floating pieces, a dock, and cards for music with the words of the song, weather and the computer itself. One switch turns every program you open into glass |
 | Login screen | LightDM's GTK login screen in glass with a greeting in Arabic and English. One password prompt; the old settings are kept and one button brings them back |
 | Themes | 12 themes, each also in dark and light. Applies to apps, window frames, panel and wallpaper |
 | Theme Studio | Make your own theme with a live preview and a readability check |
@@ -84,8 +84,11 @@ How this was tested: XFCE was tested in a real running session (glass shell and 
 ## Roblox
 
 - **Easy:** *Highest FPS*, *Balanced*, *Best looks, full GPU* and *Plain Roblox* set the flags, Sober's graphics mode, GameMode and the frame limit (your monitor's rate) together.
-- **Best server:** Roblox places you first. The app reads the server's address from Sober's own log, measures your ping to it, and when it is high joins up to three others from Roblox's public list and keeps the best one it measured. Private servers, friends and exact servers are never swapped. *Always, wherever I open Roblox* puts one file, `~/.local/share/applications/org.vinegarhq.Sober.desktop`, in front of Sober's own menu entry; turning it off deletes it. If KALI GLASS is missing, that entry opens Sober as usual. The game link, which holds a one-time sign-in ticket, is passed on unread and never logged.
-- **Looks:** hides the classic head or slims the classic right leg through Sober's documented `asset_overlay` folder. The shapes are made by this app, only you see them, and only classic avatars change. Roblox says replacing its files is against its terms, so it asks before the first use.
+- **Best server, by itself, on every map:** Roblox places you first. The app reads the server's address from Sober's own log and measures your ping to it. When the server does not answer ping, it is judged by its distance (both places come from ipinfo.io). When the result is high, it joins up to three others from Roblox's public list and keeps the best one. Moves inside one game, private servers and links to friends are left alone. For this, one file, `~/.local/share/applications/org.vinegarhq.Sober.desktop`, stands in front of Sober's own menu entry; the app says so when it adds it, and turning the switch off deletes it. If KALI GLASS is missing, that entry opens Sober as usual. The game link, which holds a one-time sign-in ticket, is passed on and never logged.
+- **Frame limit** up to 9999 (no limit), written to Roblox's own settings each time it starts from here.
+- **Flags:** a check-up says which flags of a set work, which Roblox ignores and which do not exist, and one button keeps only the working ones. Flags are written for Sober and for Masterstrap's Mocktail together.
+- **Roblox's own settings:** graphics level, mouse speed, volume and more, the ones from the game's menu.
+- **Looks:** mouse pointers and crosshairs drawn by this app, through Sober's documented `asset_overlay` folder. Roblox says replacing its files is against its terms, so it asks before the first use. Headless and Korblox shapes were taken out in 1.3: Roblox now loads them from its servers, so local files change nothing.
 - While Roblox runs, the NVIDIA card and the power profile go to full performance, and go back when you close it.
 - Not included, on purpose: ways around Roblox's allowlist (proxies, memory writing). They can get an account banned.
 
@@ -106,9 +109,9 @@ It edits the `fflags` section of Sober's settings file (`~/.var/app/org.vinegarh
 
 ## Safety
 
-- Runs without root. Only three places, *Clean system files*, the background service switches and *Login screen*, open the system's own password window. When something needs installing, it shows you the command.
+- Runs without root. Only three places, *Clean system files*, the background service switches and *Login screen*, ask for your password, in the system's own window or, when nothing on your desktop can show one, through `sudo` in a terminal. The app never sees it. When something needs installing, it shows you the command.
 - Works on your user's settings only. Files are replaced in one step, so a crash cannot leave half a file.
-- No telemetry. It goes online for updates (can be turned off), the weather of a city you save (open-meteo.com), the allowlist button, and Roblox's public server list when the finder runs.
+- No telemetry. It goes online for updates (can be turned off), the weather of a city you save (open-meteo.com), the allowlist button, Roblox's public server list and ipinfo.io when the finder runs, and lrclib.net with the name of the playing song when *Words of the song* is on.
 
 Files: settings in `~/.config/kali-glass`, themes, presets and backups in `~/.local/share/kali-glass`, log in `~/.local/state/kali-glass`, generated desktop themes in `~/.themes/KaliGlass-*`, wallpapers in `~/Pictures/KaliGlass`.
 

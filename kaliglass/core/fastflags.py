@@ -193,6 +193,31 @@ def check(flags):
     return warn
 
 
+INSTEAD = {          # flags people still pass around, and what does the same job today
+    "TaskSchedulerTargetFps": T("Use the frame limit under Speed. It goes up to 9999."),
+    "TargetRefreshRate": T("Use the frame limit under Speed. It goes up to 9999."),
+    "RenderShadowIntensity": T("Graphics level 1 to 3 turns shadows off."),
+    "DisablePostFX": T("Graphics level 1 to 3 turns these effects off."),
+    "DebugForceFutureIsBright": T("Lighting is now chosen by each game."),
+    "TerrainArraySliceSize": T("Texture quality 0 has the closest effect."),
+    "ConnectionMTU": T("No flag reaches the network any more. Use Best server."),
+}
+
+
+def instead(name):
+    return next((why for part, why in INSTEAD.items() if part.lower() in name.lower()), "")
+
+
+def doctor(flags):
+    """What each flag of a set really does: works, elsewhere (allowed, but not on Linux), ignored by Roblox, or not a flag at all."""
+    allowed, every = allowlist()[0], every_flag()
+    linux = {f["name"]: f["linux"] for f in catalog()["flags"]}
+    out = {"works": [], "elsewhere": [], "ignored": [], "unreal": []}
+    for n in flags:
+        out["works" if n in allowed and linux.get(n, True) else "elsewhere" if n in allowed else "unreal" if not FLAG_NAME.fullmatch(n) or every and n not in every else "ignored"].append(n)
+    return out
+
+
 def diff(old, new):
     """[(name, old or None, new or None)] for flags that differ."""
     return [(k, old.get(k), new.get(k)) for k in sorted(old.keys() | new.keys())

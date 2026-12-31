@@ -271,7 +271,7 @@ class EffectsPage(SettingsPage):
         card.add(head, self.state, row(self.copy, None))
         self.sl = {}
         vals = effects.clean(self.ctx.settings["picom"])
-        for k, name, unit in (("blur", "Blur strength", ""), ("radius", "Round window corners", "px"), ("inactive", "Unfocused windows", "%"), ("shadow", "Shadow strength", "%")):
+        for k, name, unit in (("blur", "Blur strength", ""), ("radius", "Round window corners", "px"), ("active", "The window you use", "%"), ("inactive", "Unfocused windows", "%"), ("shadow", "Shadow strength", "%")):
             self.sl[k] = s = SliderRow(*effects.LIMITS[k], vals[k], unit, name=t(name))
             s.settled.connect(lambda *_: self.save())
             r = row(label(t(name)), s)

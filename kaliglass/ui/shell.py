@@ -6,7 +6,7 @@ import signal
 import time
 
 from PySide6.QtCore import (QEasingCurve, QFileSystemWatcher, QPoint, QPointF, QPropertyAnimation, QRect, QRectF, QSocketNotifier, Qt, QTimer, Property)
-from PySide6.QtGui import QColor, QFont, QIcon, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRegion
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QIcon, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QRegion
 from PySide6.QtWidgets import QApplication, QMenu, QWidget
 
 from ..core import apps, desktop, effects, lens, live, panel, perf, shellctl, themes
@@ -354,24 +354,53 @@ class Card(Pane):
 
 class Music(Card):
     name, size_ = "music", (380, 116)
+    WORDS = 104                 # extra height while there are words to show
 
     def __init__(self, shell):
         super().__init__(shell)
         self.track, self.busy, self.art, self.art_url, self.seen = None, False, None, "", 0.0
+        self.glow, self.song, self.lines, self.at, self._roll = None, None, [], -1, 0.0
         self.timer = QTimer(self, interval=2000, timeout=self.ask)
         self.timer.start()
         self.turn = 0.0
         self.spin = QTimer(self, interval=50, timeout=self.spun)
+        self._scroll = QPropertyAnimation(self, b"roll", self, duration=340, easingCurve=QEasingCurve.OutCubic)
         self.ask()
 
-    def spun(self):
-        self.turn = (self.turn + 1.5) % 360
-        self.update(self.cover.toAlignedRect())
+    def _get(self):
+        return self._roll
+
+    def _set(self, v):
+        self._roll = v
+        self.update()
+    roll = Property(float, _get, _set)
 
     @property
     def cover(self):
         b = self.box
         return QRectF(b.left() + 13, b.top() + 14, 88, 88)
+
+    def pos(self):
+        tr = self.track
+        now = tr["pos"] + (time.monotonic() - self.seen if tr["playing"] else 0)
+        return min(tr["length"], now) if tr["length"] else now
+
+    def spun(self):
+        if D.animations:
+            self.turn = (self.turn + 1.5) % 360
+            self.update(self.cover.toAlignedRect())
+        if self.lines and self.track:
+            now = self.pos() + .15
+            at = sum(1 for sec, _ in self.lines if sec <= now) - 1
+            if at != self.at:
+                forward, self.at = at == self.at + 1, at
+                self._scroll.stop()
+                if forward and D.animations:
+                    self._scroll.setStartValue(1.0)
+                    self._scroll.setEndValue(0.0)
+                    self._scroll.start()
+                else:
+                    self._set(0.0)
 
     def ask(self):
         if not self.busy and not self.shell.gaming:
@@ -382,18 +411,32 @@ class Music(Card):
         self.busy, self.track, self.seen = False, tr, time.monotonic()
         self.timer.setInterval(2000 if tr else 6000)
         if tr and (tr["art"] != self.art_url or not self.art):        # browsers can name the picture before they have saved it
-            self.art_url, self.art = tr["art"], None
+            self.art_url, self.art, self.glow = tr["art"], None, None
             if tr["art"].startswith("file://"):              # pictures on the web are not fetched
                 from urllib.parse import unquote
                 img = QImage(unquote(tr["art"][7:]))
-                self.art = None if img.isNull() else QPixmap.fromImage(img.scaled(168, 168, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation))
+                if not img.isNull():
+                    self.art = QPixmap.fromImage(img.scaled(168, 168, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation))
+                    h, sat, v, _ = img.scaled(1, 1, Qt.IgnoreAspectRatio, Qt.SmoothTransformation).pixelColor(0, 0).getHsvF()
+                    self.glow = QColor.fromHsvF(max(0.0, h), min(1.0, sat * 1.5), max(.55, v))
+        song = (tr["title"], tr["artist"], round(tr["length"])) if tr and self.shell.opt["lyrics"] else None
+        if song != self.song:
+            self.song = song
+            self.words([])
+            if song:
+                later(self, lambda: live.lyrics(*song), lambda lines, err: self.words(lines or []) if song == self.song else None)
         self.setVisible(bool(tr))
-        self.spin.start() if tr and tr["playing"] and D.animations and not self.shell.gaming else self.spin.stop()
+        self.spin.start() if tr and tr["playing"] and (D.animations or self.lines) and not self.shell.gaming else self.spin.stop()
+        self.update()
+
+    def words(self, lines):
+        self.lines, self.at = lines, -1
+        self.resize(self.width(), self.size_[1] + (self.WORDS if lines else 0) + 2 * self.PAD)
         self.update()
 
     def knobs(self):
         b = self.box
-        return {a: QRectF(b.left() + 112 + i * 40, b.bottom() - 38, 30, 28) for i, a in enumerate(("Previous", "PlayPause", "Next"))}
+        return {a: QRectF(b.left() + 112 + i * 40, b.top() + 78, 30, 28) for i, a in enumerate(("Previous", "PlayPause", "Next"))}
 
     def pressed(self, at):
         for action, r in self.knobs().items():
@@ -410,6 +453,13 @@ class Music(Card):
         self.glass(p, b)
         if not tr:
             return
+        if self.glow:                    # the picture's own colour shines through the glass
+            shine = QRadialGradient(self.cover.center(), b.width() * .95)
+            for at, a in ((0, 120), (.5, 52), (1, 0)):
+                shine.setColorAt(at, QColor(self.glow.red(), self.glow.green(), self.glow.blue(), a))
+            pane = QPainterPath()
+            pane.addRoundedRect(QRectF(b).adjusted(1, 1, -1, -1), self.radius, self.radius)
+            p.fillPath(pane, shine)
         cover = self.cover               # the picture is a record that turns while music plays
         path, hole = QPainterPath(), QPainterPath()
         path.addEllipse(cover)
@@ -430,6 +480,9 @@ class Music(Card):
             p.fillPath(path, g)
             p.drawPixmap(QRectF(cover.center().x() - 12, cover.top() + 6, 24, 24), pixmap("music", "#ffffff", 24), QRectF(0, 0, 48, 48))
         p.setBrush(Qt.NoBrush)
+        for r in (30, 37):               # grooves
+            p.setPen(QPen(QColor(255, 255, 255, 34), 1))
+            p.drawEllipse(cover.center(), r, r)
         p.setPen(QPen(QColor(255, 255, 255, 110), 1.4))
         p.drawPath(path)
         p.restore()
@@ -437,25 +490,48 @@ class Music(Card):
         self.write(p, QRectF(x, b.top() + 13, w, 22), tr["title"], 14, QFont.DemiBold)
         self.write(p, QRectF(x, b.top() + 34, w, 18), tr["artist"], 12, dim=.8)
         if tr["length"]:
-            pos = min(tr["length"], tr["pos"] + (time.monotonic() - self.seen if tr["playing"] else 0))
+            pos = self.pos()
             line = QRectF(x, b.top() + 61, w, 4)
             c = QColor(self.ink)
             c.setAlphaF(.28)
             p.setPen(Qt.NoPen)
             p.setBrush(c)
             p.drawRoundedRect(line, 2, 2)
+            done = max(4, line.width() * pos / tr["length"])
             p.setBrush(self.ink)
-            p.drawRoundedRect(QRectF(line.x(), line.y(), max(4, line.width() * pos / tr["length"]), 4), 2, 2)
+            p.drawRoundedRect(QRectF(line.x(), line.y(), done, 4), 2, 2)
+            p.drawEllipse(QPointF(line.x() + done, line.center().y()), 5, 5)
             clock = lambda s: f"{int(s) // 60}:{int(s) % 60:02d}"
-            self.write(p, QRectF(x + 124, b.bottom() - 38, w - 124, 28), f"{clock(pos)} / {clock(tr['length'])}", 11, align=Qt.AlignRight | Qt.AlignVCenter, dim=.8)
+            self.write(p, QRectF(x + 124, b.top() + 78, w - 124, 28), f"{clock(pos)} / {clock(tr['length'])}", 11, align=Qt.AlignRight | Qt.AlignVCenter, dim=.8)
         for action, r in self.knobs().items():
             c = QColor(self.ink)
-            c.setAlphaF(.14)
+            c.setAlphaF(.30 if action == "PlayPause" else .14)
             p.setPen(Qt.NoPen)
             p.setBrush(c)
-            p.drawRoundedRect(r, 10, 10)
+            p.drawRoundedRect(r, 14, 14)
             name = {"Previous": "prev", "Next": "next"}.get(action, "pause" if tr["playing"] else "play")
             p.drawPixmap(QRectF(r.center().x() - 9, r.center().y() - 9, 18, 18), pixmap(name, self.ink.name(), 18), QRectF(0, 0, 36, 36))
+        if self.lines:
+            self.sing(p, QRectF(b.left() + 18, b.top() + 116, b.width() - 36, self.WORDS - 14))
+
+    def sing(self, p, area):
+        """The line being sung in the middle; the row above and below roll up as the song goes on."""
+        p.save()
+        p.setClipRect(area)
+        step = area.height() / 3
+        for k in range(-2, 3):
+            i = self.at + k
+            if not 0 <= i < len(self.lines):
+                continue
+            y = area.top() + step * (1 + k + self._roll)
+            near = max(0.0, 1 - abs(k + self._roll))
+            text, px = self.lines[i][1] or "♪", 13 + round(4 * near)
+            f = self.font_(px, QFont.DemiBold if near > .5 else QFont.Normal)
+            while px > 11 and QFontMetricsF(f).horizontalAdvance(text) > area.width():
+                px -= 1
+                f.setPixelSize(px)
+            self.write(p, QRectF(area.x(), y, area.width(), step), text, px, f.weight(), Qt.AlignCenter, .42 + .58 * near)
+        p.restore()
 
 
 class Weather(Card):
@@ -563,6 +639,7 @@ class Shell:
         self.backend = desktop.detect()
         self.stamp, self.wall_key, self.wall = 0, None, QImage(8, 8, QImage.Format_RGB32)
         self.panel = self.dock = self.music = self.weather = self.vitals = None
+        self.held, self.bare = None, 0
         self.gaming = False           # a full-screen window is in front, so nothing here needs to work
         self.load()
         self.apps = apps.installed()
@@ -575,7 +652,7 @@ class Shell:
             if d.is_dir():
                 self.watch.addPath(str(d))
         self.watch.directoryChanged.connect(lambda *_: self._look.start())
-        self.pulse = QTimer(interval=1500, timeout=self.sync_panel)        # panel groups grow and shrink without telling the root window
+        self.pulse = QTimer(interval=1500, timeout=lambda: (self.sync_panel(), self.watch_glass()))        # panel groups grow and shrink without telling the root window
         self.note = QSocketNotifier(self.x.watch_root(), QSocketNotifier.Read)
         self.note.activated.connect(self._event)
         self.pulse.start()
@@ -678,9 +755,31 @@ class Shell:
             self.pulse.stop() if gaming else self.pulse.start()
             if gaming and self.music:
                 self.music.spin.stop()
+        self.hold(everything)
         if self.dock:
             self.dock.sync([w for w in everything if w["type"].endswith(("NORMAL", "DIALOG")) and not w["skip"]])
         self.sync_panel(everything)
+
+    def hold(self, everything):
+        """With two monitors, a full-screen game would drop behind the panel whenever something on the other one is clicked. Keep it in front."""
+        def here(w):
+            r = self.x.rect(w["id"])
+            return bool(r) and self.geo.contains(QPoint(r[0] + r[2] // 2, r[1] + r[3] // 2))
+        game = next((w["id"] for w in everything if w["fullscreen"] and not w["hidden"] and here(w)), None)
+        front = next((w for w in everything if w["active"]), None)
+        want = game if game and front and front["id"] != game and front["type"] != DOCK and not here(front) else None
+        if want != self.held:
+            for win, on in ((self.held, False), (want, True)):
+                if win:
+                    self.x.above(win, on)
+            self.held = want
+
+    def watch_glass(self):
+        """See-through windows turn black when nothing blends them. Put XFCE's own compositing back if the blending program is gone."""
+        self.bare = 0 if self.x.composited() else self.bare + 1
+        if self.bare == 3 and self.backend.id == "xfce" and not effects.ours():
+            log.warning("no compositor is running, turning XFCE's on")
+            effects.blend(self.backend)
 
     def sync_panel(self, everything=None):
         if not self.panel:
@@ -718,13 +817,14 @@ def main():
         return 0                                  # already running
     os.environ["QT_ENABLE_HIGHDPI_SCALING"] = "0"           # everything here is measured in real screen pixels
     os.environ["QT_QPA_PLATFORM"] = "xcb"
-    for _ in range(40):                           # at login the window manager may still be starting
+    for _ in range(16):                           # at login the window manager may still be starting
         if desktop.compositor_running():
             break
         time.sleep(.5)
     else:
-        log.error("glass shell: no compositor")
-        return 1
+        if not effects.blend(desktop.detect())[0] or not desktop.compositor_running():
+            log.error("glass shell: no compositor")
+            return 1
     effects.refresh(desktop.detect(), Settings()["picom"])
     app = QApplication(["kali-glass-shell"])
     app.setDesktopFileName("kali-glass-shell")

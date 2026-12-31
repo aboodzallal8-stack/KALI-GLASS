@@ -11,8 +11,10 @@ from .desktop import compositor_running, session_type
 from .util import config_dir, config_home, log, write_atomic
 
 T = lambda s: s
-LIMITS = {"blur": (0, 12), "radius": (0, 28), "inactive": (50, 100), "shadow": (0, 80)}
-DEFAULTS = {"blur": 5, "radius": 14, "inactive": 92, "shadow": 40}
+LIMITS = {"blur": (0, 12), "radius": (0, 28), "active": (60, 100), "inactive": (50, 100), "shadow": (0, 80)}
+DEFAULTS = {"blur": 5, "radius": 14, "active": 100, "inactive": 92, "shadow": 40}
+GLASS = {"blur": 7, "radius": 16, "active": 80, "inactive": 72, "shadow": 45}          # every program as a pane of glass
+SOLID = ("sober", "roblox", "mocktail", "mpv", "vlc", "steam_app", "gamescope", "obs", "gimp", "kali-glass")      # games, films and pictures keep their true colours
 
 
 def config_file():
@@ -66,7 +68,8 @@ backend = "glx";
 vsync = true;
 use-damage = false;   # partial redraws leave stale pieces on some drivers
 unredir-if-possible = true;   # full-screen games go straight to the screen, without the compositor's delay
-unredir-if-possible-exclude = [ "window_type = 'desktop'", "window_type = 'dock'" ];
+# games ask for this even while another window is in front, which would turn every see-through window black
+unredir-if-possible-exclude = [ "!focused", "!fullscreen", "window_type = 'desktop'", "window_type = 'dock'" ];
 
 blur: {{
   method = "{'dual_kawase' if v['blur'] else 'none'}";
@@ -84,8 +87,9 @@ shadow-offset-y = -12;
 shadow-opacity = {v['shadow'] / 100:.2f};
 shadow-exclude = [ "window_type = 'desktop'", "window_type = 'dock'", "_GTK_FRAME_EXTENTS@:c" ];
 
+active-opacity = {v['active'] / 100:.2f};
 inactive-opacity = {v['inactive'] / 100:.2f};
-opacity-rule = [ "100:fullscreen", "100:window_type = 'desktop'", "100:window_type = 'dock'" ];
+opacity-rule = [ "100:fullscreen", {', '.join(f'"100:class_g *?= \'{c}\'"' for c in SOLID)}, "100:window_type = 'desktop'", "100:window_type = 'dock'" ];
 fading = true;
 fade-delta = 6;
 detect-client-opacity = true;
@@ -99,8 +103,15 @@ def stop(backend):
             p.wait(4)
         except (psutil.NoSuchProcess, psutil.TimeoutExpired):
             pass
+    return blend(backend)
+
+
+def blend(backend):
+    """Make sure XFCE itself blends see-through windows. Without that they are black."""
     if backend.id == "xfce":
         key = "xfwm4:/general/use_compositing"
+        if not compositor_running():
+            backend.set(key, False)
         for _ in range(3):      # xfwm4 reacts only to a change, and can miss it while picom is still leaving
             ok, why = backend.set(key, True)
             if not ok:

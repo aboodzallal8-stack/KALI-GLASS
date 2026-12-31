@@ -332,7 +332,7 @@ def test_startup_switch_is_reversible(home):
 
 def test_picom_values_are_clamped():
     v = effects.clean({"blur": 99, "radius": "x", "inactive": 0, "shadow": True})
-    assert v == {"blur": 12, "radius": 14, "inactive": 50, "shadow": 40}
+    assert v == {"blur": 12, "radius": 14, "active": 100, "inactive": 50, "shadow": 40}
 
 
 # ---------------------------------------------------------------- KDE and GNOME: the exact commands
@@ -531,9 +531,10 @@ def test_service_switch_takes_only_known_units(monkeypatch):
     from kaliglass.core import services
     calls = []
     monkeypatch.setattr(services, "run", lambda *c, **k: calls.append(c) or (True, "cups.socket enabled enabled"))
+    monkeypatch.setattr(services, "as_root", services.run)
     assert services.switch(["evil.service; rm"], False) == (True, "") and not calls
     services.switch(["cups.service", "nope.service"], False)
-    assert calls[-1] == ("pkexec", "systemctl", "disable", "--now", "cups.service", "cups.socket")
+    assert calls[-1] == ("systemctl", "disable", "--now", "cups.service", "cups.socket")
     total, kernel, rest = services.census()
     assert total == kernel + rest and rest > 0
 

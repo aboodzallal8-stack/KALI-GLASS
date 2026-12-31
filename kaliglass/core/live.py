@@ -52,9 +52,43 @@ def control(player, action):
 
 
 def _json(url, **q):
-    req = urllib.request.Request(url + "?" + urllib.parse.urlencode(q), headers={"User-Agent": "KaliGlass/1.1"})
+    req = urllib.request.Request(url + "?" + urllib.parse.urlencode(q), headers={"User-Agent": "KaliGlass/1.3 (https://github.com/aboodzallal8-stack/KALI-GLASS)"})
     with urllib.request.urlopen(req, timeout=12) as r:
         return json.loads(r.read(500_000))
+
+
+# --------------------------------------------------------------- the words of a song, from LRCLIB, a free community library
+EXTRA = re.compile(r"\s*[(\[{|][^)\]}|]*(?:official|video|audio|lyric|clip|visuali|\bhd\b|4k|remaster|كليب|فيديو|كلمات|حصري)[^)\]}|]*[)\]}]?", re.I)
+
+
+def tidy(title, artist):
+    """What a browser reports for a music video -> (song, singer)."""
+    title, artist = EXTRA.sub("", title).strip(" -|"), re.sub(r"\s*(?:- Topic|VEVO|Official)\s*$", "", artist, flags=re.I).strip()
+    m = re.match(r"(.+?)\s+[-–—]\s+(.+)", title)
+    return (m[2].strip(), m[1].strip()) if m else (title, artist)
+
+
+def timed(text):
+    """LRC text -> [(second, line)]."""
+    out = []
+    for row in text.splitlines():
+        stamps = re.findall(r"\[(\d+):(\d+(?:\.\d+)?)\]", row)
+        words = re.sub(r"\[[^\]]*\]|<\d+:[\d.]+>", "", row).strip()
+        out += [(int(m) * 60 + float(s), words) for m, s in stamps]
+    return sorted(out)
+
+
+def lyrics(title, artist, length):
+    """Timed lines for the playing song, or an empty list. The length must fit, or the lines would run beside the music."""
+    song, singer = tidy(title, artist)
+    if not song:
+        return []
+    url = "https://lrclib.net/api/search"
+    for q in ({"track_name": song, "artist_name": singer} if singer else {"track_name": song}, {"q": f"{singer} {song}".strip()}):
+        fit = [h for h in _json(url, **q) if h.get("syncedLyrics") and (not length or abs((h.get("duration") or 0) - length) <= 6)]
+        if fit:
+            return timed(min(fit, key=lambda h: abs((h.get("duration") or 0) - length))["syncedLyrics"])
+    return []
 
 
 def find_city(name, lang="en"):

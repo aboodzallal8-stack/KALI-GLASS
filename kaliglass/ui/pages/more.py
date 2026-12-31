@@ -37,12 +37,18 @@ class ShellPage(Page):
         for k, name, about in (("panel", "Glass top panel", "Splits your panel into three floating pieces of glass."),
                                ("dock", "Dock", "Your apps along the bottom. Right-click an app to keep or remove it."),
                                ("media", "Music card", "Shows what is playing in your browser or music app."),
+                               ("lyrics", "Words of the song", "Shows the words in time with the music. The song's name goes to lrclib.net, a free library, to find them."),
                                ("weather", "Clock and weather card", "Appears once you save your city below. Drag the cards anywhere you like."),
                                ("vitals", "Computer card", "Processor, graphics card and memory, with their heat.")):
             self.parts[k] = w = Toggle(self.o[k])
             w.clicked.connect(lambda on, k=k: self.part(k, on))
             parts.add(line(t(name), w, t(about)))
         self.body.addWidget(parts)
+        every = Glass(gap=10)
+        self.every = Toggle(self.ctx.settings["glass_all"])
+        self.every.clicked.connect(self.everything)
+        every.add(line(t("Everything I open is glass"), self.every, t("Every program turns see-through, with blur behind it and round corners. Games, films and pictures stay solid. The amount is under Effects.")))
+        self.body.addWidget(every)
         look = Glass(gap=10)
         self.tint = SliderRow(0, 80, self.o["tint"], "%")
         self.tint.settled.connect(lambda v: shellctl.save(tint=v))
@@ -68,6 +74,10 @@ class ShellPage(Page):
         self.login.setChecked(shellctl.autostart_file().exists())
         self.login.setEnabled(not why or self.login.isChecked())
         self.state.put("yes" if on else "warn" if why else "info", t("The glass shell is on.") if on else t(why) if why else t("The glass shell is off."))
+
+    def everything(self, on):
+        self.every.setEnabled(False)
+        self.ctx.glass_all(on, lambda: (self.every.setEnabled(True), self.every.setChecked(self.ctx.settings["glass_all"])))
 
     def switch(self, on):
         self.ctx.safeguard()

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import psutil
 
-from .util import config_home, data_home, home, log, run
+from .util import as_root, config_home, data_home, home, log, run
 
 T = lambda s: s
 
@@ -131,5 +131,5 @@ def system_size():
 
 
 def sweep_system():
-    """pkexec shows the system's own password window. Two fixed commands, nothing from user input."""
-    return run("pkexec", "sh", "-c", "apt-get clean; journalctl --vacuum-time=7d", timeout=180)
+    """The system asks for the password. Two fixed commands, nothing from user input."""
+    return as_root("sh", "-c", "apt-get clean; journalctl --vacuum-time=7d")

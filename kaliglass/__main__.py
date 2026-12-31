@@ -64,9 +64,9 @@ def main():
         from PySide6.QtWidgets import QApplication
     except ImportError as e:
         sys.exit(f"PySide6 is missing or broken ({e}). Run install.sh again, or: sudo apt install python3-pyside6.qtwidgets python3-pyside6.qtsvg")
-    from .core import effects, servers, shellctl
+    from .core import effects, looks, servers, shellctl
     from .ui.glass import D, later, load_fonts
-    from .ui.i18n import lang
+    from .ui.i18n import lang, t
     from .ui.window import PAGES, Context, Window
 
     fmt = QSurfaceFormat.defaultFormat()
@@ -99,8 +99,21 @@ def main():
     if a.page in keys:
         win.open(a.page)
     win.show()
-    later(ctx, lambda: (effects.refresh(ctx.backend, ctx.settings["picom"]), shellctl.renew(ctx.backend),
-                          servers.always() and servers.set_always(True)), lambda *_: None)
+    def catch_up():
+        """Bring what earlier versions left running or installed up to this version."""
+        effects.refresh(ctx.backend, ctx.settings["picom"])
+        shellctl.renew(ctx.backend)
+        looks.retire()
+        if servers.always():
+            servers.set_always(True)
+        elif ctx.settings["finder"] and not ctx.settings["finder_taken"]:
+            return servers.take_over()
+
+    def caught_up(taken, err):
+        if taken:
+            ctx.settings.put("finder_taken", True)
+            ctx.toast(t("Roblox now opens through KALI GLASS, which finds the best server on every map. Turn it off under Roblox, Best server."))
+    later(ctx, catch_up, caught_up)
     if ctx.settings["auto_update"]:
         QTimer.singleShot(4000, lambda: ctx.update_now(quiet=True))
         again = QTimer(interval=6 * 3600 * 1000, timeout=lambda: ctx.update_now(quiet=True))

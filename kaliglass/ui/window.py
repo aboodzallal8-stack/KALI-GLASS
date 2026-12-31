@@ -5,7 +5,7 @@ from PySide6.QtCore import Property, QEasingCurve, QObject, QPoint, QPropertyAni
 from PySide6.QtGui import QKeySequence, QLinearGradient, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (QApplication, QCompleter, QFrame, QHBoxLayout, QLineEdit, QMainWindow, QScrollArea, QStackedWidget, QVBoxLayout)
 
-from ..core import backup, desktop, fastflags, shellctl, themes, update, wallpaper
+from ..core import backup, desktop, effects, fastflags, shellctl, themes, update, wallpaper
 from ..core.settings import Settings
 from ..core.util import log
 from . import i18n
@@ -95,6 +95,33 @@ class Context(QObject):
         self.window.open(page)
         old.close()
         old.deleteLater()
+
+    def glass_all(self, on, then):
+        """Every program see-through, blurred and rounded, or back to what the Effects page had before."""
+        self.safeguard()
+        if on:
+            self.settings.put("picom_before", dict(self.settings["picom"]) if effects.ours() else {"off": 1})
+            self.settings.put("picom", dict(effects.GLASS))
+        else:
+            self.settings.put("picom", {k: v for k, v in self.settings["picom_before"].items() if k in effects.LIMITS})
+        self.settings.put("glass_all", on)
+        stop = not on and "off" in self.settings["picom_before"]
+
+        def go():
+            r = effects.stop(self.backend) if stop else effects.start(self.backend, self.settings["picom"])
+            if r[0]:
+                effects.set_autostart(not stop)
+            return r
+
+        def done(r, err):
+            ok, why = r if r else (False, str(err))
+            if not ok:
+                self.settings.put("glass_all", not on)
+                self.toast(t(why) + ("  sudo apt install picom" if why == "picom is not installed." else ""), "no")
+            elif on:
+                self.toast(t("Everything you open is glass now. Games and films stay solid."))
+            then()
+        later(self, go, done)
 
     # --- actions ------------------------------------------------------------
     def toast(self, text, kind="yes"):
@@ -382,6 +409,19 @@ def liquid_root():
     return LiquidRoot()
 
 
+def rise(page):
+    """The cards of a page come up one after another, like drops surfacing."""
+    page.widget().layout().activate()
+    cards = [g for g in page.findChildren(Glass) if g.isVisible() and g.mapTo(page, QPoint(0, 0)).y() < page.height()]
+    for n, g in enumerate(sorted(cards, key=lambda g: g.mapTo(page, QPoint(0, 0)).y())[:9]):
+        a = QPropertyAnimation(g, b"pos", g, duration=340 + 70 * n, easingCurve=QEasingCurve.OutBack)
+        a.setStartValue(g.pos() + QPoint(0, 54 + 16 * n))
+        a.setEndValue(g.pos())
+        lay = g.parentWidget().layout()
+        a.finished.connect(lambda lay=lay: (lay.invalidate(), lay.activate()))      # the page may have changed its layout meanwhile
+        a.start(QPropertyAnimation.DeleteWhenStopped)
+
+
 class Window(QMainWindow):
     def __init__(self, ctx):
         super().__init__()
@@ -466,12 +506,9 @@ class Window(QMainWindow):
             self.now = page
             self.stack.setCurrentWidget(page)
             self.nav.select(key)
-            if D.ms(1) and self.isVisible():             # the new page rises into place
-                self._slide = QPropertyAnimation(page, b"pos", page, duration=420, easingCurve=QEasingCurve.OutCubic)
-                self._slide.setStartValue(QPoint(0, 46))
-                self._slide.setEndValue(QPoint(0, 0))
-                self._slide.start()
             page.entered()
+            if D.ms(1) and self.isVisible():
+                rise(page)
         return page
 
     def flip_mode(self):

@@ -9,7 +9,7 @@ from PySide6.QtGui import QColor, QFont, QImage, QLinearGradient, QPainter, QPai
 
 from . import lens, wallpaper
 from .themes import readable
-from .util import data_dir, log, run, write_atomic
+from .util import as_root, data_dir, log, write_atomic
 
 T = lambda s: s
 CONF = Path("/etc/lightdm/lightdm-gtk-greeter.conf")
@@ -37,7 +37,7 @@ rm -rf "$3"
 def problem():
     if not CONF.is_file() or not shutil.which("lightdm-gtk-greeter") and not Path("/usr/sbin/lightdm-gtk-greeter").exists():
         return T("This works with LightDM and its GTK login screen, Kali's default. It was not found here.")
-    return "" if shutil.which("pkexec") else T("pkexec is not installed.")
+    return ""
 
 
 def installed():
@@ -180,10 +180,10 @@ def prepare(th, w, h, conf=None):
 
 def install(th, w, h):
     d = prepare(th, w, h)
-    ok, why = run("pkexec", "sh", "-c", INSTALL, "kali-glass-login", str(d), str(CONF), str(KEPT), str(THEME), timeout=180)
+    ok, why = as_root("sh", "-c", INSTALL, "kali-glass-login", str(d), str(CONF), str(KEPT), str(THEME))
     log.info("login screen: %s", why or "installed")
     return ok, why
 
 
 def remove():
-    return run("pkexec", "sh", "-c", REMOVE, "kali-glass-login", str(CONF), str(KEPT), str(THEME), timeout=180)
+    return as_root("sh", "-c", REMOVE, "kali-glass-login", str(CONF), str(KEPT), str(THEME))

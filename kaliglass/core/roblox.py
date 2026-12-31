@@ -7,13 +7,13 @@ from .fastflags import SOBER
 from .util import data_home, home, log, run, write_atomic
 
 T = lambda s: s
-CLASSES = ("sober", "org.vinegarhq.sober", "mocktail", "space.bigrat.mocktail", "roblox")
+NAMES = ("sober", "mocktail", "roblox")
 PRIME = {"__NV_PRIME_RENDER_OFFLOAD": "1", "__GLX_VENDOR_LIBRARY_NAME": "nvidia"}
 
 
 # --------------------------------------------------------------- full screen
 def windows(x):
-    return [w for w in x.windows() if any(c.lower() in CLASSES for c in w["cls"]) and w["type"].endswith("NORMAL")]
+    return [w for w in x.windows() if any(n in c.lower() for c in w["cls"] for n in NAMES) and w["type"].endswith("NORMAL")]
 
 
 def toggle_fullscreen():
@@ -32,55 +32,66 @@ def toggle_fullscreen():
         x.close()
 
 
-def fullscreen_when_open(seconds=120):
-    """Wait for Roblox's window after a start and make it full screen once."""
+def fullscreen_when_open(seconds=150):
+    """Make each window Roblox opens full screen once. After that it is the player's: F11 works both ways and is not fought."""
     from .x11 import X
-    x, end, calm = X(), time.time() + seconds, None
+    x, end, since, asked = X(), time.time() + seconds, {}, {}
     try:
         while time.time() < end:
-            ws = windows(x)
-            if ws:
-                calm = calm or time.time()
-                for w in ws:
-                    if not w["fullscreen"]:
-                        x.fullscreen(w["id"])
-                if time.time() - calm > 12:       # the first window can be replaced by the game's own
-                    return True
-            time.sleep(.7)
-        return False
+            now = time.time()
+            for w in windows(x):
+                i = w["id"]
+                if i not in since:
+                    since[i], end = now, min(end, now + 45)      # the first window can be replaced by the game's own
+                if w["fullscreen"]:
+                    asked[i] = 9                                  # Sober remembers full screen by itself
+                elif now - since[i] > 1.5 and asked.get(i, 0) < 2 and now - since[i] < 12:
+                    asked[i] = asked.get(i, 0) + 1               # a window still starting up can miss the first request
+                    x.activate(i)
+                    x.fullscreen(i)
+                    time.sleep(.8)
+            time.sleep(.5)
+        return bool(asked)
     finally:
         x.close()
 
 
-# --------------------------------------------------------------- frame rate
+# --------------------------------------------------------------- Roblox's own settings, the ones in the game's menu
+HOMES = (".var/app/" + SOBER + "/data/sober", ".local/share/mocktail", ".var/app/space.bigrat.mocktail/data/mocktail", ".var/app/space.bigrat.mocktail/.local/share/mocktail")
+
+
 def _saved_settings():
-    root = home() / ".var/app" / SOBER / "data/sober"
-    files = [f for f in root.rglob("GlobalBasicSettings_*.xml")] if root.is_dir() else []
-    return max(files, key=lambda f: f.stat().st_mtime) if files else None
+    """Every settings file Roblox keeps here, the newest first."""
+    found = [f for h in HOMES if (home() / h).is_dir() for f in (home() / h).rglob("GlobalBasicSettings_*.xml") if f.suffix == ".xml"]
+    return sorted(found, key=lambda f: -f.stat().st_mtime)
 
 
 def _slot(name):
-    return re.compile(rf'(<(?:int|bool) name="{name}">)(-?\w+)(</)')
+    return re.compile(rf'(<(int|bool|token|float) name="{name}">)([^<]*)(</)')
 
 
 def own(name):
-    """(value, reason) of one of Roblox's own settings, the same ones as in the game's menu."""
-    f = _saved_settings()
-    if not f:
+    """(value, reason) of one setting."""
+    files = _saved_settings()
+    if not files:
         return None, T("Roblox has not saved its settings yet. Open a game once, then come back.")
-    m = _slot(name).search(f.read_text("utf-8", "replace"))
-    if not m:
+    m = _slot(name).search(files[0].read_text("utf-8", "replace"))
+    try:
+        return {"bool": lambda v: v == "true", "float": float}.get(m[2], int)(m[3].strip()), ""
+    except (TypeError, ValueError):
         return None, T("This Roblox version keeps this setting somewhere else. Set it in the game's menu.")
-    return (m[2] == "true" if m[2] in ("true", "false") else int(m[2])), ""
 
 
 def set_own(name, value):
-    f = _saved_settings()
-    text = f.read_text("utf-8") if f else ""
-    if not _slot(name).search(text):
+    done = False
+    for f in _saved_settings():
+        text = f.read_text("utf-8")
+        if _slot(name).search(text):
+            shutil.copy2(f, f.with_name(f.name + ".bak"))
+            write_atomic(f, _slot(name).sub(lambda m: f"{m[1]}{str(value).lower()}{m[4]}", text, count=1))
+            done = True
+    if not done:
         raise ValueError(own(name)[1])
-    shutil.copy2(f, f.with_name(f.name + ".bak"))
-    write_atomic(f, _slot(name).sub(lambda m: f"{m[1]}{str(value).lower()}{m[3]}", text, count=1))
 
 
 # --------------------------------------------------------------- graphics card

@@ -34,7 +34,7 @@ class X:
                 ("XConnectionNumber", c_int, [c_void_p]), ("XPending", c_int, [c_void_p]), ("XNextEvent", c_int, [c_void_p, c_void_p]),
                 ("XGetGeometry", c_int, [c_void_p, c_ulong, POINTER(c_ulong)] + [POINTER(c_int)] * 2 + [POINTER(c_uint)] * 4),
                 ("XTranslateCoordinates", c_int, [c_void_p, c_ulong, c_ulong, c_int, c_int, POINTER(c_int), POINTER(c_int), POINTER(c_ulong)]),
-                ("XCloseDisplay", c_int, [c_void_p])):
+                ("XGetSelectionOwner", c_ulong, [c_void_p, c_ulong]), ("XCloseDisplay", c_int, [c_void_p])):
             f = getattr(x, name)
             f.restype, f.argtypes = res, args
         x.XSetErrorHandler.argtypes = [_HANDLER]
@@ -109,6 +109,12 @@ class X:
 
     def fullscreen(self, win, on=True):
         self._tell(win, "_NET_WM_STATE", int(on), self.atom("_NET_WM_STATE_FULLSCREEN"), 0, 2)
+
+    def above(self, win, on=True):
+        self._tell(win, "_NET_WM_STATE", int(on), self.atom("_NET_WM_STATE_ABOVE"), 0, 2)
+
+    def composited(self):
+        return bool(self.x.XGetSelectionOwner(self.d, self.atom("_NET_WM_CM_S0")))
 
     def set_numbers(self, win, name, values, kind="CARDINAL"):
         arr = (c_ulong * len(values))(*values)

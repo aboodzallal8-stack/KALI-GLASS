@@ -6,14 +6,14 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QRect, QRegularExpression, QStringListModel, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QSyntaxHighlighter, QTextCharFormat, QTextFormat
-from PySide6.QtWidgets import (QAbstractItemView, QCompleter, QFileDialog, QHeaderView, QLabel, QLineEdit, QPlainTextEdit, QSizePolicy, QStackedWidget,
+from PySide6.QtCore import QRect, QRegularExpression, QSize, QStringListModel, Qt, QTimer
+from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap, QSyntaxHighlighter, QTextCharFormat, QTextFormat
+from PySide6.QtWidgets import (QAbstractItemView, QCompleter, QFileDialog, QGridLayout, QHeaderView, QLabel, QLineEdit, QPlainTextEdit,
                                QTableWidget, QTableWidgetItem, QTextEdit, QWidget)
 
-from ...core import backup, display, fastflags as ff, looks, roblox, servers, shellctl
+from ...core import backup, fastflags as ff, looks, roblox, servers, shellctl
 from ...core.util import slug, write_json
-from ..glass import (Combo, D, Glass, Page, SliderRow, State, Tabs, Toggle, alpha, button, column, confirm, empty, label, later, row)
+from ..glass import (Combo, D, Glass, Page, SliderRow, Spin, State, Swatch, Tabs, Toggle, alpha, button, column, confirm, empty, label, later, row)
 from ..i18n import lang, t
 from ..icons import pixmap
 from .more import line
@@ -126,7 +126,7 @@ class FlagRow(QWidget):
         if info and not info["linux"]:
             words.append(State("info", t("No effect when Roblox runs in Sober")))
         if name not in page.allowed:
-            words.append(State("warn", t("Not on Roblox's allowlist, so Roblox ignores it.")))
+            words.append(State("warn", t("Not on Roblox's allowlist, so Roblox ignores it.") + (" " + t(ff.instead(name)) if ff.instead(name) else "")))
         for w in words:
             if isinstance(w, State):
                 w.w.setProperty("role", "sub")
@@ -222,12 +222,17 @@ class FlagsPage(Page):
         self.count.setWordWrap(False)
         self.more = Tabs([(k, t(v)) for k, v in self.EXPERT])
         self.more.changed.connect(self.open_tab)
-        self.expert = Glass(pad=12, gap=8).add(row(label(t("Apply to"), "name"), self.pick, self.browse, None, self.away_b, self.load_b), row(self.more, self.count))
+        self.check = State("info", "", wrap=True)
+        self.only_b = button(t("Keep only what works"), self.keep_working, "check")
+        self.expert = Glass(pad=12, gap=8).add(row(label(t("Apply to"), "name"), self.pick, self.browse, None, self.away_b, self.load_b), row(self.more, self.count), row(self.check, self.only_b))
         self.body.addWidget(self.expert)
-        self.stack = QStackedWidget()
+        self.stack = QWidget()                # only the open tab takes room
+        pile = column(gap=0)
+        self.stack.setLayout(pile)
         self.views = {"easy": self.make_easy(), "servers": self.make_servers(), "looks": self.make_looks(), "browse": self.make_browse(), "play": self.make_play(), "json": self.make_json(), "presets": self.make_presets(), "compare": self.make_compare()}
+        pile.setContentsMargins(0, 0, 0, 0)
         for v in self.views.values():
-            self.stack.addWidget(v)
+            pile.addWidget(v)
         self.body.addWidget(self.stack, 1)
         if self.draft is None:
             self.draft = {}
@@ -299,13 +304,19 @@ class FlagsPage(Page):
 
     def apply(self):
         n = len(ff.diff(self.saved, self.draft))
-        return self.closed() and self.write(lambda: self.target.write(self.draft), t("Applied. Changes: {}. They take effect the next time Roblox starts.", n))
+        return self.closed() and self.write(lambda: (self.target.write(self.draft), self.also()), t("Applied. Changes: {}. They take effect the next time Roblox starts.", n))
+
+    def also(self):
+        """The same flags for Masterstrap's runtime, so it does not matter which of the two opens Roblox."""
+        other = {"sober": ff.MocktailTarget, "mocktail": ff.SoberTarget}.get(self.target.id)
+        if other and not other().problem():
+            other().write(self.draft)
 
     def play(self):
         """Write the flags, then start Roblox, so it surely starts with them."""
         if not self.closed():
             return
-        if ff.diff(self.saved, self.draft) and not self.write(lambda: self.target.write(self.draft), ""):
+        if ff.diff(self.saved, self.draft) and not self.write(lambda: (self.target.write(self.draft), self.also()), ""):
             return
         self.launch()
 
@@ -347,6 +358,7 @@ class FlagsPage(Page):
             self.ed.blockSignals(False)
             self.valid = True
         self.judge()
+        self.examine()
         self.fill_compare()
         self.show_easy()
         n = len(ff.diff(self.saved, self.draft))
@@ -407,14 +419,14 @@ class FlagsPage(Page):
 
         def go():
             self.target.write(self.draft)
+            self.also()
             if self.target.id == "sober":
                 sober = ff.SoberTarget()
                 for k, v in (("graphics_optimization_mode", mode), ("enable_gamemode", True), ("use_opengl", False)):
                     if sober.option(k, type(v)()) != v:
                         sober.set_option(k, v)
-                top = max((m[2] for s in display.screens()[0] for m in s["modes"] if m == s["current"]), default=0)
-                if top and roblox.own("FramerateCap")[1] == "":
-                    roblox.set_own("FramerateCap", round(top))
+            if roblox.own("FramerateCap")[1] == "":
+                roblox.set_own("FramerateCap", self.ctx.settings["roblox_fps"])
         self.write(go, t("{} is on. Press the start button and play.", t(name)))
         self.ask_speed()
 
@@ -434,24 +446,21 @@ class FlagsPage(Page):
     # --- best server --------------------------------------------------------
     def make_servers(self):
         s, w = self.ctx.settings, QWidget()
-
-        def keep(key):
-            return lambda on: s.put(key, on)
-        auto, inside, always = Toggle(s["finder"]), Toggle(s["finder_inside"]), Toggle(servers.always())
-        auto.clicked.connect(keep("finder"))
-        inside.clicked.connect(keep("finder_inside"))
-        always.clicked.connect(lambda on: self.ctx.attempt(lambda: servers.set_always(on), t("Saved")) or always.setChecked(servers.always()))
-        want = Combo([(0, t("Learn it by itself"))] + [(n, f"{n} ms") for n in (40, 60, 80, 100, 120, 150)], s["finder_ping"])
+        self.auto = Toggle(s["finder"])
+        self.auto.clicked.connect(self.automatic)
+        friend = Toggle(not s["finder_every"])
+        friend.clicked.connect(lambda on: s.put("finder_every", not on))
+        want = Combo([(0, t("Learn it by itself"))] + [(n, f"\u200e{n} ms") for n in (40, 60, 80, 100, 120, 150)], s["finder_ping"])
         want.activated.connect(lambda *_: s.put("finder_ping", want.currentData()))
         few = Combo([(False, t("Lowest ping")), (True, t("Fewest players"))], s["finder_few"])
         few.activated.connect(lambda *_: s.put("finder_few", few.currentData()))
         a = Glass(gap=10)
-        a.add(label(t("Find the best server by itself"), "head"),
-              label(t("Roblox places you first. KALI GLASS measures your own ping to that server, and when it is high it tries up to three others and keeps the best one. Private servers and joining a friend are left alone."), "sub"),
-              line(t("Look for a better server when I join"), auto),
-              line(t("Always, wherever I open Roblox"), always, t("Also from the website, the dock and the menu. Turning it off puts Sober's own entry back.")),
-              line(t("Also for games I pick inside Roblox"), inside, t("Turn this off when you want to join a friend from inside Roblox.")),
+        self.auto_state = State("info", "", wrap=True)
+        a.add(line(t("Best server on every map, by itself"), self.auto, t("Open Roblox any way you like and pick a map. When your ping there is high, KALI GLASS tries up to three other servers and leaves you in the best one.")),
+              self.auto_state,
+              line(t("I am joining friends now"), friend, t("Leaves the servers you pick inside Roblox alone. Links to private servers and friends are never changed.")),
               line(t("Happy with a ping of"), want), line(t("Try first"), few))
+        self.recent = Glass(gap=8)
         b = Glass(gap=10)
         self.game = QLineEdit()
         self.game.setPlaceholderText(t("Paste the game's link from roblox.com"))
@@ -461,11 +470,32 @@ class FlagsPage(Page):
         self.join_b = button(t("Join the best one"), self.join_best, "rocket", "main")
         self.found = column(gap=6)
         b.add(label(t("Pick a server yourself"), "head"), row(self.game, self.look_b, self.join_b), self.found)
-        col = column(a, b, gap=12)
+        col = column(a, self.recent, b, gap=12)
         col.addStretch(1)
         col.setContentsMargins(0, 0, 0, 0)
         w.setLayout(col)
         return w
+
+    def automatic(self, on):
+        self.ctx.settings.put("finder", on)
+        self.ctx.attempt(lambda: servers.set_always(on), t("Saved"))
+        self.show_auto()
+
+    def show_auto(self):
+        on, everywhere = self.ctx.settings["finder"], servers.always()
+        self.auto.setChecked(on)
+        self.auto_state.put("yes" if on and everywhere else "warn" if on else "info",
+                            t("On, wherever you open Roblox: the menu, the dock or the website.") if on and everywhere else
+                            t("On only for the start button above, because Sober's menu entry was not found.") if on else t("Off. Roblox chooses the server."))
+        empty(self.recent.box)
+        games = servers.lately()[:6]
+        self.recent.setVisible(bool(games))
+        self.recent.add(label(t("Played lately"), "head"))
+        for g in games:
+            ms = t("Your ping: {} ms", g["ping"]) if g.get("ping") else ""
+            r = row(column(label(str(g["name"]), "name"), *([label(ms, "sub")] if ms else [])), button(t("Play"), lambda g=g: self.closed() and self.launch(servers.link(g["root"])), "rocket"))
+            r.setStretch(0, 1)
+            self.recent.add(r)
 
     def join_best(self):
         place = self.read_game()
@@ -500,29 +530,68 @@ class FlagsPage(Page):
 
     # --- looks --------------------------------------------------------------
     def make_looks(self):
-        w, card = QWidget(), Glass(gap=10)
-        card.add(label(t("Avatar looks"), "head"),
-                 label(t("Only you see these, on every avatar that uses Roblox's classic shapes. Avatars with their own head or body from the shop do not change."), "sub"), label(t("No VPN and no proxy: it uses the folder Sober made for this."), "sub"))
-        self.look_t = {}
-        for k, (name, about, _) in looks.STYLES.items():
-            self.look_t[k] = tg = Toggle(k in looks.made())
-            tg.clicked.connect(lambda on, k=k: self.look(k, on))
-            card.add(line(t(name), tg, t(about)))
-        card.add(State("warn", t("Roblox says replacing its files is against its terms, so this is your own choice and risk."), wrap=True))
-        col = column(card, gap=12)
+        w, card = QWidget(), Glass(gap=12)
+        self.color = Swatch(self.ctx.settings["pointer_color"], t("Colour"))
+        self.color.picked.connect(self.recolor)
+        self.look_t, pics = {}, QGridLayout()
+        pics.setSpacing(10)
+        for k in ("", *looks.STYLES):
+            b = button(t(looks.STYLES[k]) if k else t("Roblox's own"), lambda k=k: self.look(k), kind="tab")
+            b.setCheckable(True)
+            b.setIconSize(QSize(56, 56))
+            b.setMinimumHeight(76)
+            self.look_t[k] = b
+            pics.addWidget(b, (len(self.look_t) - 1) // 3, (len(self.look_t) - 1) % 3)
+        card.add(row(label(t("Mouse pointer and crosshair"), "head"), None, label(t("Colour")), self.color), pics,
+                 label(t("Sober's own guide describes this way. Only you see it. Games that draw their own pointer keep theirs."), "sub"),
+                 State("warn", t("Roblox says replacing its files is against its terms, so this is your own choice and risk."), wrap=True))
+        why = Glass(gap=6).add(label(t("Headless and Korblox"), "head"),
+                               label(t("Taken out, because they did nothing. Since 2026 Roblox loads head shapes from its servers instead of from files on your computer, so replacing the files changes no avatar. What is left is the real bundle from the shop, or intercepting Roblox's connection, which can get your account banned."), "sub"))
+        col = column(card, why, gap=12)
         col.addStretch(1)
         col.setContentsMargins(0, 0, 0, 0)
         w.setLayout(col)
+        self.show_looks()
         return w
 
-    def look(self, k, on):
-        if on and not confirm(self, t("Use this look?"), t("It changes files Roblox shows, only on this computer. Roblox says that is against its terms. You can undo it here at any time."), t("Use it")):
-            on = None
-        if on is not None:
-            self.ctx.attempt(lambda: looks.put(k, on), t("Saved. It takes effect the next time Roblox starts."))
-        self.look_t[k].setChecked(k in looks.made())
+    def show_looks(self):
+        for k, b in self.look_t.items():
+            b.setChecked(k == looks.now())
+            if k:
+                b.setIcon(QIcon(QPixmap.fromImage(looks.draw(k, self.color.color, 112, 112))))
+
+    def recolor(self, c):
+        self.ctx.settings.put("pointer_color", c)
+        self.look(looks.now()) if looks.now() else self.show_looks()
+
+    def look(self, k):
+        if not k or looks.now() or confirm(self, t("Use this look?"), t("It changes files Roblox shows, only on this computer. Roblox says that is against its terms. You can undo it here at any time."), t("Use it")):
+            self.ctx.attempt(lambda: looks.put(k, self.color.color), t("Saved. It takes effect the next time Roblox starts."))
+        self.show_looks()
+
+    # --- what each flag really does -----------------------------------------
+    def examine(self):
+        d = ff.doctor(self.draft)
+        dead = len(self.draft) - len(d["works"])
+        self.only_b.setVisible(bool(dead))
+        if not self.draft:
+            return self.check.put("info", t("This set is empty."))
+        words = [t("Working: {}", len(d["works"]))] + [t(s, len(d[k])) for k, s in (("ignored", "Ignored by Roblox: {}"), ("elsewhere", "Not for Linux: {}"), ("unreal", "Not real flags: {}")) if d[k]]
+        self.check.put("warn" if dead else "yes", ".  ".join(words) + (".  " + t("Roblox itself refuses these since September 2025, whichever program sets them.") if d["ignored"] else ""))
+
+    def keep_working(self):
+        works = ff.doctor(self.draft)["works"]
+        self.set_draft({k: v for k, v in self.draft.items() if k in works})
 
     # --- speed and full screen ----------------------------------------------
+    OWN = (("PerformanceStatsVisible", "Show FPS and ping in the game", "Roblox's own small display at the top of the game.", 0, ""),
+           ("SavedQualityLevel", "Graphics level in the menu", "0 lets Roblox choose. The flag Graphics level wins over this one.", 10, ""),
+           ("MouseSensitivity", "Mouse speed", "100% is Roblox's normal.", 400, "%"),
+           ("MasterVolume", "Volume", "Of everything in the game.", 100, "%"),
+           ("PreferredTransparency", "Clear menus", "How see-through Roblox's own panels are.", 100, "%"),
+           ("ReducedMotion", "Less motion", "Calmer menus and effects.", 0, ""),
+           ("PlayerNamesEnabled", "Player names", "Names above the heads of players.", 0, ""),
+           ("CameraYInverted", "Upside-down camera", "Moves the camera the other way up and down.", 0, ""))
     MODES = (("performance", "Performance"), ("balanced", "Balanced"), ("quality", "Quality"))
 
     def make_play(self):
@@ -533,8 +602,8 @@ class FlagsPage(Page):
         now = button(t("Switch now"), self.fullscreen, "expand")
         full.add(label(t("Full screen"), "head"), line(t("Open Roblox in full screen"), auto, t("Works for the start button above.")),
                  line(t("Full screen while playing"), now, t("Inside Roblox you can also press F11. The switch in Roblox's own menu does nothing on Linux.")))
-        self.speed = Glass(gap=10)
-        col = column(full, self.speed, gap=12)
+        self.speed, self.mine = Glass(gap=10), Glass(gap=10)
+        col = column(full, self.speed, self.mine, gap=12)
         col.addStretch(1)
         col.setContentsMargins(0, 0, 0, 0)
         w.setLayout(col)
@@ -548,12 +617,12 @@ class FlagsPage(Page):
         self.ctx.toast(t("Roblox fills the screen") if on else t("Roblox is back in a window"))
 
     def ask_speed(self):
-        later(self, lambda: (roblox.full_power(), roblox.driver_match(), roblox.cards(), roblox.nvidia_forced(), roblox.own("FramerateCap"), roblox.own("PerformanceStatsVisible")), self.fill_speed)
+        later(self, lambda: (roblox.full_power(), roblox.driver_match(), roblox.cards(), roblox.nvidia_forced(), roblox.own("FramerateCap")[1], {k: roblox.own(k)[0] for k, *_ in self.OWN}), self.fill_speed)
 
     def fill_speed(self, r, err):
         if err:
             return
-        (power, driver, cards, forced, (cap, cap_why), (stats, stats_why)), s = r, self.ctx.settings
+        (power, driver, cards, forced, cap_why, own), s = r, self.ctx.settings
         for b in self.easy_b.values():
             b.card.text.setText(t(b.card.about, (cards or [t("your graphics card")])[0].split("[")[-1].split("]")[0]))
         empty(self.health.box)
@@ -562,7 +631,7 @@ class FlagsPage(Page):
             self.health.add(State("no", t(driver[1]), wrap=True), row(label(driver[2], "mono"), button(t("Copy command"), lambda: self.ctx.copy(driver[2]), "copy")))
         elif driver:
             self.health.add(State("yes", t(driver[1]), wrap=True))
-        self.health.add(State("info", t("Blur and the glass shell step aside by themselves while a game fills the screen, so play in full screen."), wrap=True),
+        self.health.add(State("info", t("Play in full screen. The glass shell rests by itself while a game is in front."), wrap=True),
                         State("info", t("No flag can lower your ping: Roblox allows none that touch the network. The nearest server does, and the Best server tab finds it."), wrap=True))
         empty(self.speed.box)
         self.speed.add(label(t("Graphics card"), "head"))
@@ -579,16 +648,29 @@ class FlagsPage(Page):
             f = Toggle(forced)
             f.clicked.connect(self.force)
             self.speed.add(line(t("Always use the NVIDIA card"), f, t("For computers with two graphics chips. Cards found: {}", ", ".join(cards) or "–")))
-        if not cap_why:
-            c = Combo([(-1, t("Roblox's default"))] + [(n, f"{n} FPS") for n in sorted({60, 120, 144, 165, 240, cap} - {-1})], cap)
-            c.activated.connect(lambda *_: self.cap(c.currentData()))
-            self.speed.add(line(t("Most frames per second"), c, t("The same setting as in the game's menu. Match it to your monitor's Hz.")))
-        else:
-            self.speed.add(line(t("Most frames per second"), label("–"), t(cap_why)))
-        if not stats_why:
-            st = Toggle(stats)
-            st.clicked.connect(lambda on: self.own("PerformanceStatsVisible", on))
-            self.speed.add(line(t("Show FPS and ping in the game"), st, t("Roblox's own small display at the top of the game.")))
+        cap = Spin(30, 9999, s["roblox_fps"])
+        cap.setFixedWidth(110)
+        cap.setSuffix(" FPS")
+        cap.valueChanged.connect(lambda n: s.put("roblox_fps", n))
+        both = QWidget()
+        both.setLayout(row(*[button(str(n), lambda n=n: cap.setValue(n), kind="tab") for n in (60, 144, 240, 9999)], cap))
+        self.speed.add(line(t("Most frames per second"), both, t("9999 means no limit. It is set each time Roblox starts from here.") + ("" if not cap_why else " " + t(cap_why))))
+        cap.setAccessibleName(t("Most frames per second"))
+        empty(self.mine.box)
+        self.mine.add(label(t("Roblox's own settings"), "head"), label(t("The ones Roblox keeps in its menu. These always work."), "sub"))
+        self.mine.setVisible(any(own[k] is not None for k, *_ in self.OWN))
+        for key, name, about, top, unit in self.OWN:
+            v = own[key]
+            if v is None:
+                continue
+            if isinstance(v, bool):
+                e = Toggle(v)
+                e.clicked.connect(lambda on, key=key: self.own(key, on))
+            else:
+                k = 1 if key == "SavedQualityLevel" else 100
+                e = SliderRow(0 if k == 1 or top == 100 else 1, top, round(v * k), unit)
+                e.settled.connect(lambda n, key=key, k=k: self.own(key, n if k == 1 else n / k))
+            self.mine.add(line(t(name), e, t(about)))
         sober = ff.SoberTarget()
         if sober.problem():
             return
@@ -617,9 +699,6 @@ class FlagsPage(Page):
             self.ctx.toast(t("Close Roblox first, then change this"), "warn")
             return False
         return True
-
-    def cap(self, n):
-        self.own("FramerateCap", n)
 
     def own(self, name, value):
         if self.idle():
@@ -858,12 +937,13 @@ class FlagsPage(Page):
                 self.tab.setItem(n, c, QTableWidgetItem(v))
 
     def open_tab(self, k):
-        for name, v in self.views.items():      # the stack is as tall as the open tab, not as the tallest one
-            v.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred if name == k else QSizePolicy.Ignored)
-        self.stack.setCurrentWidget(self.views[k])
+        for name, v in self.views.items():
+            v.setVisible(name == k)
         expert = k in dict(self.EXPERT)
         self.expert.setVisible(expert)
         self.tabs.pick("browse" if expert else k)
         self.more.pick(k)
+        if k == "servers":
+            self.show_auto()
         if k in ("play", "easy"):
             self.ask_speed()

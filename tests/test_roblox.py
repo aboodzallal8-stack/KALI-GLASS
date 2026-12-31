@@ -6,7 +6,9 @@ import zipfile
 
 import pytest
 
-from kaliglass.core import effects, display, looks, login, servers, themes
+from PySide6.QtGui import QImage
+
+from kaliglass.core import display, effects, fastflags as ff, live, login, looks, roblox, servers, themes
 from kaliglass.core.settings import Settings
 
 A, B, C, D = (f"{c * 8}-0000-4000-8000-000000000000" for c in "abcd")
@@ -56,6 +58,8 @@ i=0; while [ $i -lt 300 ]; do sleep .1; i=$((i+1)); done
     (bin_ / "flatpak").chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_}:{os.environ['PATH']}")
     monkeypatch.setattr(servers, "say", lambda s: said.append(s))
+    monkeypatch.setattr(servers, "guess", lambda ip: None)
+    monkeypatch.setattr(servers, "game", lambda place: {"id": place // 10, "name": f"Game {place}", "root": place})
     monkeypatch.setattr(servers.roblox, "full_power", lambda: None)
     monkeypatch.setattr(servers.perf, "power", lambda: (None, [], ""))
     said = []
@@ -117,6 +121,22 @@ def test_play_waits_for_the_game_and_puts_things_back(sober, monkeypatch):
     assert not th.is_alive() and steps == ["back"]
 
 
+def test_every_new_map_is_searched_but_not_moves_inside_a_game(sober, monkeypatch):
+    world(monkeypatch, {"a": 40})
+    seen_, alive = [], [True]
+    moves = [(A, 100, "1.1.1.1"), (B, 101, "1.1.1.1"), (C, 200, "1.1.1.1"), None]          # same game, then another one
+    monkeypatch.setattr(sober, "launch", lambda url: setattr(sober, "log", servers.Log(0)))
+    monkeypatch.setattr(sober, "wait_join", lambda known=(), seconds=0: moves.pop(0))
+    monkeypatch.setattr(sober.sober, "running", lambda: False)
+    monkeypatch.setattr(sober, "find", lambda j: seen_.append(j[0]) or j)
+    sober.play("")
+    assert seen_ == [A, C] and [g["name"] for g in servers.lately()] == ["Game 200", "Game 101"][:1] + ["Game 100"] and alive
+    moves[:] = [(A, 100, "1.1.1.1"), None]
+    seen_.clear()
+    sober.play(PLAY.format("RequestPrivateGame", ""))
+    assert seen_ == []
+
+
 def test_menu_entry_takeover_and_back(home, monkeypatch):
     with pytest.raises(ValueError):
         servers.set_always(True)
@@ -144,29 +164,86 @@ def test_menu_entry_takeover_and_back(home, monkeypatch):
 
 
 # ---------------------------------------------------------------- looks
-def test_looks(home):
+def test_pointers(home, app):
     with pytest.raises(ValueError):
-        looks.put("headless", True)                     # nothing is written where it would do nothing
+        looks.put("ring", "#ffffff")                     # nothing is written where it would do nothing
     apk = home / ".var/app/org.vinegarhq.Sober/data/sober/packages/x/com.roblox.client/base.apk"
     apk.parent.mkdir(parents=True)
     with zipfile.ZipFile(apk, "w") as z:
-        for n in ("heads/head.mesh", "heads/headA.mesh", "meshes/rightleg.mesh", "meshes/leftleg.mesh"):
-            z.writestr("assets/content/avatar/" + n, "x")
-    looks.put("headless", True)
-    looks.put("slimleg", True)
-    made = sorted(p.name for p in looks.overlay().rglob("*.mesh"))
-    assert made == ["head.mesh", "headA.mesh", "rightleg.mesh"] and set(looks.made()) == {"headless", "slimleg"}
-    for p in looks.overlay().rglob("*.mesh"):
-        ver, n, body = p.read_text().split("\n", 2)
-        assert ver == "version 1.01" and body.count("[") == int(n) * 9
-    looks.put("headless", False)
-    looks.put("slimleg", False)
-    assert not list(looks.overlay().rglob("*.mesh"))
-    (looks.overlay() / "content/avatar/meshes/rightleg.mesh").write_text("someone else's")
+        for n in ("textures/Cursors/KeyboardMouse/ArrowCursor.png", "textures/MouseLockedCursor.png", "textures/other.png"):
+            z.writestr("assets/content/" + n, "x")
+    for k in looks.STYLES:
+        looks.put(k, "#5cc8f5")
+        files = {p.name for p in looks.overlay().rglob("*.png")}
+        assert files == {"ArrowCursor.png", "MouseLockedCursor.png"} and looks.now() == k
+        img = QImage(str(next(looks.overlay().rglob("ArrowCursor.png"))))
+        assert img.width() == 64 and any(img.pixelColor(x, 32 + y).alpha() for x in range(20, 44) for y in range(-12, 13))
+    looks.put("", "")
+    assert not list(looks.overlay().rglob("*.png")) and looks.now() == ""
+    mine = looks.overlay() / "content/textures/MouseLockedCursor.png"
+    mine.write_text("someone else's")
     with pytest.raises(ValueError):
-        looks.put("slimleg", True)
-    looks.put("slimleg", False)
-    assert (looks.overlay() / "content/avatar/meshes/rightleg.mesh").read_text() == "someone else's"
+        looks.put("dot", "#ffffff")
+    assert mine.read_text() == "someone else's"
+
+
+def test_shapes_of_an_older_version_are_taken_out(home):
+    old = looks.overlay() / "content/avatar/heads/head.mesh"
+    old.parent.mkdir(parents=True)
+    old.write_text("x")
+    looks.write_json(looks._note(), {"headless": ["content/avatar/heads/head.mesh"]})
+    looks.retire()
+    assert not old.exists() and looks.made() == {}
+
+
+# ---------------------------------------------------------------- Roblox's own settings, flags, words
+def test_own_settings(home):
+    f = home / ".var/app/org.vinegarhq.Sober/data/sober/appData/GlobalBasicSettings_13.xml"
+    f.parent.mkdir(parents=True)
+    f.write_text('<roblox><int name="FramerateCap">240</int><bool name="ReducedMotion">false</bool><token name="SavedQualityLevel">3</token><float name="MasterVolume">0.5</float></roblox>')
+    for name, was, new in (("FramerateCap", 240, 9999), ("ReducedMotion", False, True), ("SavedQualityLevel", 3, 0), ("MasterVolume", .5, .25)):
+        assert roblox.own(name) == (was, "")
+        roblox.set_own(name, new)
+        assert roblox.own(name)[0] == new
+    assert roblox.own("Nothing")[0] is None and f.read_text().count("<") == 10
+
+
+def test_flag_doctor(home):
+    ff.write_json(ff._every_file(), {"DFIntTaskSchedulerTargetFps": "60", "FFlagDebugSkyGray": "False"})
+    d = ff.doctor({"FFlagDebugSkyGray": True, "DFIntTaskSchedulerTargetFps": 9999, "FFlagMadeUpByAVideo": True, "FFlagDebugGraphicsPreferD3D11": True})
+    assert d == {"works": ["FFlagDebugSkyGray"], "ignored": ["DFIntTaskSchedulerTargetFps"], "unreal": ["FFlagMadeUpByAVideo"], "elsewhere": ["FFlagDebugGraphicsPreferD3D11"]}
+    assert "9999" in ff.instead("DFIntTaskSchedulerTargetFps") and ff.instead("FFlagDebugSkyGray") == ""
+
+
+def test_song_names_and_timed_words(monkeypatch):
+    assert live.tidy("Some Singer - A Song (Official Video)", "SomeSingerVEVO") == ("A Song", "Some Singer")
+    assert live.tidy("A Song [Lyrics]", "Some Singer - Topic") == ("A Song", "Some Singer")
+    assert live.timed("[ar:x]\n[00:02.50]two\n[00:01.00][00:03.00]one\nplain") == [(1.0, "one"), (2.5, "two"), (3.0, "one")]
+    hits = [{"duration": 300, "syncedLyrics": "[00:01.00]other version"}, {"duration": 201, "syncedLyrics": "[00:01.00]right"}, {"duration": 200, "syncedLyrics": None}]
+    monkeypatch.setattr(live, "_json", lambda url, **q: hits)
+    assert live.lyrics("A Song", "Some Singer", 200) == [(1.0, "right")] and live.lyrics("A Song", "Some Singer", 100) == []
+
+
+def test_distance_guess(monkeypatch):
+    import math
+    spots = {"": (24.7, 46.7, "Riyadh"), "1": (50.1, 8.7, "Frankfurt"), "2": (37.4, -122.1, "Palo Alto")}
+    monkeypatch.setattr(servers, "where", lambda ip="": (math.radians(spots[ip][0]), math.radians(spots[ip][1]), spots[ip][2]))
+    assert 60 < servers.guess("1") < 100 < servers.guess("2") < 260
+
+
+def test_password_window_falls_back_to_a_terminal(tmp_path, monkeypatch):
+    from kaliglass.core import util
+    (tmp_path / "pkexec").write_text('#!/bin/sh\necho "Error creating textual authentication agent: Error opening current controlling terminal for the process (/dev/tty)" >&2; exit 127\n')
+    (tmp_path / "xterm").write_text('#!/bin/sh\nshift; exec "$@"\n')
+    (tmp_path / "sudo").write_text('#!/bin/sh\nexec "$@"\n')
+    for n in ("pkexec", "xterm", "sudo"):
+        (tmp_path / n).chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+    monkeypatch.setattr(util, "AGENTS", ())
+    monkeypatch.setattr(util, "TERMINALS", (("xterm", "-e"),))
+    assert util.as_root("sh", "-c", 'echo "$1" > "$2"', "x", "it's here", str(tmp_path / "made")) == (True, "")
+    assert (tmp_path / "made").read_text() == "it's here\n"
+    assert not util.as_root("false")[0]
 
 
 # ---------------------------------------------------------------- login screen
@@ -202,4 +279,4 @@ def test_old_blur_settings_are_renewed(home):
         id = "xfce"
     assert not effects.refresh(Be, {})                   # never used: nothing is created
     effects.write_atomic(effects.config_file(), 'blur-background-exclude = [ "window_type = \'desktop\'" ];')
-    assert effects.refresh(Be, {}) and "window_type = 'dock'" in effects.config_file().read_text() and not effects.refresh(Be, {})
+    assert effects.refresh(Be, {}) and "window_type = 'dock'" in effects.config_file().read_text() and "!focused" in effects.config_file().read_text() and not effects.refresh(Be, {})

@@ -17,12 +17,17 @@ DEFAULTS = {
     "flag_draft": None,
     "wallpapers": [],
     "picom": {},
+    "glass_all": False,        # every program see-through
+    "picom_before": {},
     "window": [1240, 800],
     "auto_update": True,
     "roblox_fullscreen": True,
     "roblox_power": True,
     "finder": True,            # look for a better server when the ping is high
-    "finder_inside": False,    # also for games picked inside Roblox itself
+    "finder_every": True,      # also for maps picked inside Roblox itself
+    "finder_taken": False,     # the menu entry was offered once
+    "roblox_fps": 9999,
+    "pointer_color": "#5cc8f5",
     "finder_ping": 0,          # 0 = learn it
     "finder_few": False,
 }

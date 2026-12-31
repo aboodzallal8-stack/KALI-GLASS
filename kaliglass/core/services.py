@@ -3,7 +3,7 @@ import re
 
 import psutil
 
-from .util import run
+from .util import as_root, run
 
 T = lambda s: s
 # (unit, name, what stops working without it, safe to suggest)
@@ -52,7 +52,7 @@ def switch(units, on):
         return True, ""
     ok, out = run("systemctl", "list-unit-files", "--no-legend", *[p for u in units for p in PARTNERS.get(u, ())]) if any(u in PARTNERS for u in units) else (False, "")
     extra = re.findall(r"^(\S+)", out, re.M) if ok else []
-    return run("pkexec", "systemctl", "enable" if on else "disable", "--now", *units, *extra, timeout=120)
+    return as_root("systemctl", "enable" if on else "disable", "--now", *units, *extra, timeout=120)
 
 
 def census():
