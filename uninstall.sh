@@ -11,6 +11,9 @@ if [ -x "$HOME/.local/bin/kali-glass" ] && [ -e "$share/kali-glass/panel-before-
     "$HOME/.local/bin/kali-glass" --shell-off || true
 fi
 rm -f "$conf/autostart/kali-glass-shell.desktop"
+if grep -qs "X-KaliGlass=true" "$share/applications/org.vinegarhq.Sober.desktop"; then
+    rm -f "$share/applications/org.vinegarhq.Sober.desktop"      # Sober's own menu entry shows again
+fi
 if [ -e "$conf/autostart/kali-glass-picom.desktop" ]; then
     rm -f "$conf/autostart/kali-glass-picom.desktop"
     echo "Blur no longer starts at login."

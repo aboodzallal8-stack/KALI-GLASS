@@ -36,6 +36,8 @@ For real background blur on XFCE, also run `sudo apt install picom`, then turn b
 - Installed with A: `./uninstall.sh` (or `~/.local/opt/kali-glass/uninstall.sh`). Add `--purge` to also delete your themes, settings and backups; it asks first.
 - Installed with B: `sudo apt remove kali-glass`
 
+If you use the glass login screen, press *Put the old one back* on its page first.
+
 Turn off the **Glass shell** page first, so your XFCE panel goes back to normal (`kali-glass --shell-off` does the same).
 
 Removing the app does not change your desktop back. To do that, first open **Backup**, pick the oldest entry and press **Restore**.
@@ -45,13 +47,14 @@ Removing the app does not change your desktop back. To do that, first open **Bac
 | Page | What it does |
 |---|---|
 | Dashboard | Processor, memory, graphics card, disk and network, read live |
-| Glass shell | Real refracting glass on the desktop: your own XFCE panel split into three floating pieces, a dock, music and weather cards |
+| Glass shell | Real refracting glass on the desktop: your own XFCE panel split into three floating pieces, a dock, and cards for music, weather and the computer itself |
+| Login screen | LightDM's GTK login screen in glass with a greeting in Arabic and English. One password prompt; the old settings are kept and one button brings them back |
 | Themes | 12 themes, each also in dark and light. Applies to apps, window frames, panel and wallpaper |
 | Theme Studio | Make your own theme with a live preview and a readability check |
 | Wallpaper | Paints wallpapers at your screen's size, or sets your own pictures |
 | Desktop, Windows, Effects | The settings your desktop really has: icons, fonts, panel, title bars, snapping, workspaces, transparency, shadows, blur |
 | Screen | Every resolution and refresh rate the monitor reports, with a 15-second way back. The choice is kept at login |
-| Roblox flags | FastFlag Studio, see below |
+| Roblox | One-click modes, the best-server finder, avatar looks, speed, and the FastFlag Studio. See below |
 | Performance | Running programs, power profile, background services, what starts at login |
 | Cleaner | Deletes caches, old logs and broken downloads from a fixed list of places |
 | Compatibility | What works on this computer, and the command to install what is missing |
@@ -78,11 +81,21 @@ The app looks at `release/version.json` in this repository when it starts and ev
 
 How this was tested: XFCE was tested in a real running session (glass shell and its way back, 240 Hz mode and login, full screen, themes, frames, panel, wallpaper, every setting, picom blur and restore). For GNOME and KDE, every setting was written and read back with their own tools (`gsettings`, `kwriteconfig5`), but not on a live desktop; Plasma's color scheme and wallpaper commands were only checked for the right arguments. Development ran on Ubuntu 24.04. It has not yet been run on Kali itself, on a real graphics card, or with a real Sober installation.
 
-## Roblox FastFlag Studio
+## Roblox
+
+- **Easy:** *Highest FPS*, *Balanced*, *Best looks, full GPU* and *Plain Roblox* set the flags, Sober's graphics mode, GameMode and the frame limit (your monitor's rate) together.
+- **Best server:** Roblox places you first. The app reads the server's address from Sober's own log, measures your ping to it, and when it is high joins up to three others from Roblox's public list and keeps the best one it measured. Private servers, friends and exact servers are never swapped. *Always, wherever I open Roblox* puts one file, `~/.local/share/applications/org.vinegarhq.Sober.desktop`, in front of Sober's own menu entry; turning it off deletes it. If KALI GLASS is missing, that entry opens Sober as usual. The game link, which holds a one-time sign-in ticket, is passed on unread and never logged.
+- **Looks:** hides the classic head or slims the classic right leg through Sober's documented `asset_overlay` folder. The shapes are made by this app, only you see them, and only classic avatars change. Roblox says replacing its files is against its terms, so it asks before the first use.
+- While Roblox runs, the NVIDIA card and the power profile go to full performance, and go back when you close it.
+- Not included, on purpose: ways around Roblox's allowlist (proxies, memory writing). They can get an account banned.
+
+Tested with a stand-in for Sober and for Roblox's server list; not yet with the real ones.
+
+## FastFlag Studio
 
 It edits the `fflags` section of Sober's settings file (`~/.var/app/org.vinegarhq.Sober/config/sober/config.json`) and leaves everything else in that file, comments included, untouched. It can also edit any `ClientAppSettings.json`.
 
-- **Roblox decides which flags work.** Since September 2025 it reads only the flags on its own allowlist. The app ships the 18 known ones, marks all others as ignored, and can fetch the current list from Roblox when you press the button.
+- **Roblox decides which flags work.** Since September 2025 it reads only the flags on its own allowlist. The app ships the 18 known ones, marks all others as ignored, and can fetch the current list from Roblox when you press the button. The same button makes all of Roblox's flags, about 27,000, searchable by name.
 - **Apply and start Roblox** closes Roblox, writes the flags and starts it, so it surely starts with them.
 - **Take all flags out** removes every flag, whichever tool set it, and the same button brings them back.
 - Works with Sober and with Mocktail, the runtime Masterstrap uses (`fflags.json`).
@@ -93,9 +106,9 @@ It edits the `fflags` section of Sober's settings file (`~/.var/app/org.vinegarh
 
 ## Safety
 
-- Runs without root. Only two buttons, *Clean system files* and the background service switches, open the system's own password window. When something needs installing, it shows you the command.
+- Runs without root. Only three places, *Clean system files*, the background service switches and *Login screen*, open the system's own password window. When something needs installing, it shows you the command.
 - Works on your user's settings only. Files are replaced in one step, so a crash cannot leave half a file.
-- No telemetry. It goes online for updates (can be turned off), the weather of a city you save (open-meteo.com), and the allowlist button.
+- No telemetry. It goes online for updates (can be turned off), the weather of a city you save (open-meteo.com), the allowlist button, and Roblox's public server list when the finder runs.
 
 Files: settings in `~/.config/kali-glass`, themes, presets and backups in `~/.local/share/kali-glass`, log in `~/.local/state/kali-glass`, generated desktop themes in `~/.themes/KaliGlass-*`, wallpapers in `~/Pictures/KaliGlass`.
 
@@ -138,6 +151,10 @@ packaging/build.sh                                             # rebuild the .de
 **إعدادات روبلوكس:** يعمل عبر Sober. روبلوكس لا يقبل منذ سبتمبر 2025 إلا الإعدادات الموجودة في قائمته، والتطبيق يوضح لك أيها يُتجاهل.
 
 **الواجهة الزجاجية:** افتح صفحتها وشغّلها. يصير شريطك العلوي زجاجًا، ومعه شريط تطبيقات وبطاقات للموسيقى والطقس. إيقافها يعيد شريطك كما كان.
+
+**شاشة الدخول:** من صفحتها اضغط «استخدمها على جهازي»، والزر الآخر يعيد القديمة.
+
+**أفضل سيرفر:** من صفحة روبلوكس. يقيس بنقك الحقيقي بعد الدخول، وإذا كان عالياً يجرب غيره ويبقيك في الأفضل.
 
 **التحديث:** يحدّث التطبيق نفسه من GitHub بدون كلمة مرور، ويعمل الإصدار الجديد عند التشغيل التالي.
 

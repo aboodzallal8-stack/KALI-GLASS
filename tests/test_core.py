@@ -183,16 +183,16 @@ def test_catalog_and_presets_are_clean(home):
     names = [f["name"] for f in ff.catalog()["flags"]]
     assert len(names) == len(set(names)) == 18 and all(ff.FLAG_NAME.fullmatch(n) for n in names)
     ps = ff.presets()
-    assert len(ps) == 4
+    assert len(ps) == 5
     for p in ps:
         assert ff.check(p["flags"]) == [], p["name"]
 
 
 def test_user_presets_roundtrip(home):
     a, b = ff.save_preset("My set", {"FFlagDebugSkyGray": True}), ff.save_preset("My set", {})
-    assert a != b and len(ff.presets()) == 6
+    assert a != b and len(ff.presets()) == 7
     ff.delete_preset(a)
-    assert len(ff.presets()) == 5
+    assert len(ff.presets()) == 6
     assert ff.parse_preset({"FFlagDebugSkyGray": True}, "x")["name"] == "x"
 
 
@@ -213,7 +213,10 @@ def test_file_target_keeps_a_copy(home):
 def test_live_allowlist_over_http(home):
     import http.server
     import threading
-    body = [b'{"applicationSettings": {"FFlagBrandNew": "True", "x": ["DFIntDebugFRMQualityLevelOverride,FFlagOther1"]}}']
+    import base64
+    names = {"FFlagBrandNew", "DFIntDebugFRMQualityLevelOverride"}
+    table = base64.b64encode(json.dumps({"Signature": "x", "Allowed": sorted(names)}).encode()).decode()      # the way Roblox packs it
+    body = [json.dumps({"applicationSettings": {"DFStringAllowedPublicFlags": table, "DFIntOther1": "7", "NotAFlag": "1"}}).encode()]
 
     class H(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
@@ -227,8 +230,9 @@ def test_live_allowlist_over_http(home):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{srv.server_port}/"
     assert ff.allowlist()[1] is None
-    assert ff.fetch_allowlist(url) == {"FFlagBrandNew", "DFIntDebugFRMQualityLevelOverride", "FFlagOther1"}
-    assert ff.allowlist()[0] == {"FFlagBrandNew", "DFIntDebugFRMQualityLevelOverride", "FFlagOther1"} and ff.allowlist()[1]
+    assert ff.fetch_allowlist(url) == names
+    assert ff.allowlist()[0] == names and ff.allowlist()[1]
+    assert ff.every_flag()["DFIntOther1"] == "7" and "NotAFlag" not in ff.every_flag()
     body[0] = b'{"nothing": 1}'
     with pytest.raises(ValueError):
         ff.fetch_allowlist(url)
@@ -422,15 +426,15 @@ def test_sober_option_keeps_the_rest(home):
 
 def test_frame_cap(home):
     from kaliglass.core import roblox
-    assert roblox.frame_cap()[0] is None
+    assert roblox.own("FramerateCap")[0] is None
     f = home / ".var/app/org.vinegarhq.Sober/data/sober/x/GlobalBasicSettings_13.xml"
     write_atomic(f, '<a><int name="FramerateCap">-1</int><int name="Other">-1</int></a>')
-    assert roblox.frame_cap() == (-1, "")
-    roblox.set_frame_cap(240)
-    assert roblox.frame_cap() == (240, "") and '<int name="Other">-1</int>' in f.read_text()
+    assert roblox.own("FramerateCap") == (-1, "")
+    roblox.set_own("FramerateCap", 240)
+    assert roblox.own("FramerateCap") == (240, "") and '<int name="Other">-1</int>' in f.read_text()
     f.write_text("<a/>")
     with pytest.raises(ValueError):
-        roblox.set_frame_cap(60)
+        roblox.set_own("FramerateCap", 60)
 
 
 # ---------------------------------------------------------------- 1.1: screen, panel, cards

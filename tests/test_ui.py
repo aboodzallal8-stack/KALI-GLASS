@@ -22,10 +22,10 @@ def make(home, app, monkeypatch):
     import kaliglass.ui.pages.look as L
     import kaliglass.ui.pages.system as S
     import kaliglass.ui.pages.more as M
-    from kaliglass.core import clean, services, shellctl, update
+    from kaliglass.core import clean, login, services, shellctl, update
     calls = []
     for mod, name, out in ((clean, "sweep_system", (True, "")), (services, "switch", (True, "")), (update, "auto", None), (shellctl, "start", (True, "")), (shellctl, "stop", (True, "")),
-                           (M.live, "find_city", {"city": "Riyadh", "lat": 1.0, "lon": 2.0}), (ff.SoberTarget, "start", None)):
+                           (M.live, "find_city", {"city": "Riyadh", "lat": 1.0, "lon": 2.0}), (ff.SoberTarget, "start", None), (login, "install", (True, "")), (login, "remove", (True, "")), (F.FlagsPage, "launch", None)):
         monkeypatch.setattr(mod, name, lambda *a, name=name, out=out, **k: calls.append(name) or out)
     monkeypatch.setattr(Context, "restart", lambda self: None)
     for m in (F, K, L, M, S):
@@ -198,11 +198,23 @@ def test_start_button_writes_flags_first(make):
     p = w.open("flags")
     p.set_draft({"FFlagDebugSkyGray": True})
     p.play_b.click()
-    assert ff.SoberTarget().read() == {"FFlagDebugSkyGray": True} and w.calls == ["start"]
+    assert ff.SoberTarget().read() == {"FFlagDebugSkyGray": True} and w.calls == ["launch"]
     p.away_b.click()
     assert ff.SoberTarget().read() == {} and p.draft == {} and "(1)" in p.away_b.text()
     p.away_b.click()
     assert ff.SoberTarget().read() == p.draft == {"FFlagDebugSkyGray": True}
+
+
+def test_easy_mode_sets_everything_in_one_click(make):
+    w = make(sober=True)
+    p = w.open("flags")
+    assert not p.easy_b["clean"].isEnabled() and p.easy_b["full"].isEnabled()        # a fresh Sober is already plain
+    p.easy_b["full"].click()
+    s = ff.SoberTarget()
+    assert s.read() == p.easy_flags("3-sharp") and s.option("graphics_optimization_mode", "") == "quality" and s.option("enable_gamemode", False)
+    assert "// note" in s.path.read_text() and not p.easy_b["full"].isEnabled() and p.easy_b["clean"].isEnabled()
+    p.easy_b["clean"].click()
+    assert s.read() == {} and s.option("graphics_optimization_mode", "") == "balanced"
 
 
 def test_speed_tab_changes_sober(make):

@@ -1,11 +1,13 @@
 """Glass shell, screen modes and cleaning."""
-from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QCheckBox, QDialog, QGridLayout, QLineEdit, QVBoxLayout
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QPixmap
+from PySide6.QtWidgets import QCheckBox, QDialog, QGridLayout, QLabel, QLineEdit, QVBoxLayout
 
-from ...core import clean, display, live, shellctl
+from ...core import clean, display, live, login, roblox, shellctl
 from ...core.perf import human
 from ..glass import Combo, Glass, Page, SliderRow, Spin, State, Toggle, button, column, confirm, empty, label, later, row
 from ..i18n import lang, t
+from .look import screen_size
 
 
 def line(text, w, help="", gap=16):
@@ -35,7 +37,8 @@ class ShellPage(Page):
         for k, name, about in (("panel", "Glass top panel", "Splits your panel into three floating pieces of glass."),
                                ("dock", "Dock", "Your apps along the bottom. Right-click an app to keep or remove it."),
                                ("media", "Music card", "Shows what is playing in your browser or music app."),
-                               ("weather", "Clock and weather card", "Drag the cards anywhere you like.")):
+                               ("weather", "Clock and weather card", "Appears once you save your city below. Drag the cards anywhere you like."),
+                               ("vitals", "Computer card", "Processor, graphics card and memory, with their heat.")):
             self.parts[k] = w = Toggle(self.o[k])
             w.clicked.connect(lambda on, k=k: self.part(k, on))
             parts.add(line(t(name), w, t(about)))
@@ -112,9 +115,53 @@ class ShellPage(Page):
         later(self, lambda: live.find_city(name, lang()), done)
 
 
+class LoginPage(Page):
+    title, lead = "Login screen", "The first thing you see when the computer starts, in glass and in both languages."
+
+    def build(self):
+        g = Glass(gap=12)
+        self.pic = QLabel()
+        self.pic.setAlignment(Qt.AlignCenter)
+        self.pic.setMinimumHeight(330)
+        self.state = State("info", "", wrap=True)
+        self.back = button(t("Put the old one back"), lambda: self.go(False), "refresh")
+        self.use = button(t("Use on my computer"), lambda: self.go(True), "check", "main")
+        g.add(self.pic, self.state, row(None, self.back, self.use))
+        self.body.addWidget(g)
+        self.body.addWidget(label(t("It uses the theme chosen under Themes. Your password is asked for once, because the login screen belongs to the whole computer. The old settings are kept beside the new ones. You see it the next time you log out or start the computer."), "sub"))
+        self.body.addStretch(1)
+        self.ctx.themeChanged.connect(self.draw)
+
+    def entered(self):
+        why, on = login.problem(), login.installed()
+        self.state.put("warn" if why else "yes" if on else "info", t(why) if why else t("The glass login screen is in use.") if on else t("Your own login screen is in use."))
+        self.use.setEnabled(not why)
+        self.back.setVisible(on)
+        self.draw()
+
+    def draw(self):
+        if self.isVisible() or self.pic.pixmap().isNull():
+            r = self.devicePixelRatioF()
+            pm = QPixmap.fromImage(login.preview(self.ctx.theme_raw, 1920, 1080).scaledToHeight(int(330 * r), Qt.SmoothTransformation))
+            pm.setDevicePixelRatio(r)
+            self.pic.setPixmap(pm)
+
+    def go(self, on):
+        self.use.setEnabled(False)
+        th, (w, h) = self.ctx.theme_raw, screen_size()
+
+        def done(r, err):
+            ok, why = r if r else (False, str(err))
+            self.ctx.toast((t("Done. Log out to see it.") if on else t("The old login screen is back")) if ok else t("Nothing was changed: {}", t(why)), "yes" if ok else "no")
+            self.entered()
+        later(self, (lambda: login.install(th, w, h)) if on else login.remove, done)
+
+
 class DisplayPage(Page):
     title, lead = "Screen", "The sizes and refresh rates your monitor really offers."
     WAIT = 15
+    CABLE = "For 240 Hz use the DisplayPort cable straight to the NVIDIA card, turn on 240 Hz or overclock in the monitor's own menu, then press the refresh button here."
+    nvidia = False
 
     def build(self):
         self.top.addWidget(button("", self.entered, "refresh", "icon", t("Check again")))
@@ -123,10 +170,10 @@ class DisplayPage(Page):
         self.body.addStretch(1)
 
     def entered(self):
-        later(self, display.screens, self.fill)
+        later(self, lambda: (*display.screens(), bool(roblox.nvidia_driver())), self.fill)
 
     def fill(self, r, err):
-        found, why = r if r else ([], str(err))
+        found, why, self.nvidia = r if r else ([], str(err), False)
         empty(self.list)
         if not found:
             self.list.addWidget(Glass().add(State("warn", t(why), wrap=True)))
@@ -137,23 +184,31 @@ class DisplayPage(Page):
         g, cur = Glass(gap=12), s["current"]
         now = t("Running now: {} at {} Hz", f"{cur[0]} × {cur[1]}", f"{cur[2]:.2f}") if cur else t("This screen is off")
         top = max(m[2] for m in s["modes"])
-        g.add(label(s["name"] + ("  " + t("(main screen)") if s["primary"] else ""), "head"), State("yes" if cur else "warn", now),
-              label(t("Highest rate your monitor offers: {} Hz", f"{top:.0f}"), "sub"))
+        title = f"{s['monitor']}  \u200e({s['name']})" if s["monitor"] else s["name"]
+        g.add(label(title + ("  " + t("(main screen)") if s["primary"] else ""), "head"), State("yes" if cur else "warn", now),
+              label(t("Highest rate your monitor offers on this cable: {} Hz", f"{top:.0f}"), "sub"))
+        if s["claims"] > top + 5:
+            g.add(State("warn", t("This monitor says it can do {} Hz, but not over this cable or port.", s["claims"]) + " " + t(self.CABLE), wrap=True))
+        elif top < 239:
+            g.add(State("info", (t("It is connected by HDMI.") + " " if s["name"].startswith("HDMI") else "") + t(self.CABLE), wrap=True))
         sizes = sorted({m[:2] for m in s["modes"]}, key=lambda m: (-m[0] * m[1], -m[0]))
-        size, rate = Combo([(z, f"{z[0]} × {z[1]}") for z in sizes], cur[:2] if cur else sizes[0]), Combo()
+        size, rate = Combo([(z, f"\u200e{z[0]} × {z[1]}") for z in sizes], cur[:2] if cur else sizes[0]), Combo()
 
         def rates():
             ms = sorted((m for m in s["modes"] if m[:2] == size.currentData()), key=lambda m: -m[2])
-            rate.fill([(m, f"{m[2]:.2f} Hz") for m in ms], cur if cur in ms else ms[0])
+            rate.fill([(m, f"\u200e{m[2]:.2f} Hz") for m in ms], cur if cur in ms else ms[0])
         size.currentIndexChanged.connect(lambda *_: rates())
         rates()
         ap = button(t("Apply"), lambda: self.apply(s, rate.currentData()), "check", "main")
         g.add(line(t("Resolution"), size), line(t("Refresh rate"), rate), row(None, ap))
+        if self.nvidia:
+            g.add(label(t("NVIDIA's driver runs only the rates in this list, because the monitor announces them itself. A rate that is not here cannot be forced."), "sub"))
+            return g
         want = Spin(50, 500, 240)
         want.setSuffix(" Hz")
         want.setFixedWidth(100)
         r = row(want, button(t("Try it"), lambda: self.custom(s, size.currentData(), want.value())))
-        help_ = t("Asks the driver for a rate the monitor did not list. If 240 Hz is missing above, first check the cable: DisplayPort is safest, and set 240 Hz in the monitor's own menu.")
+        help_ = t("Asks the driver for a rate the monitor did not list.")
         x = row(column(label(t("Another rate")), label(help_, "sub")), r, gap=16)
         x.setStretch(0, 1)
         want.setAccessibleName(t("Another rate"))

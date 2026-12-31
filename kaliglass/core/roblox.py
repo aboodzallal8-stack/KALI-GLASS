@@ -59,25 +59,28 @@ def _saved_settings():
     return max(files, key=lambda f: f.stat().st_mtime) if files else None
 
 
-CAP = re.compile(r'(<int name="FramerateCap">)(-?\d+)(</int>)')
+def _slot(name):
+    return re.compile(rf'(<(?:int|bool) name="{name}">)(-?\w+)(</)')
 
 
-def frame_cap():
-    """(cap, reason). -1 means Roblox's own default."""
+def own(name):
+    """(value, reason) of one of Roblox's own settings, the same ones as in the game's menu."""
     f = _saved_settings()
     if not f:
         return None, T("Roblox has not saved its settings yet. Open a game once, then come back.")
-    m = CAP.search(f.read_text("utf-8", "replace"))
-    return (int(m[2]), "") if m else (None, T("This Roblox version keeps its frame rate somewhere else. Set it in the game's menu."))
+    m = _slot(name).search(f.read_text("utf-8", "replace"))
+    if not m:
+        return None, T("This Roblox version keeps this setting somewhere else. Set it in the game's menu.")
+    return (m[2] == "true" if m[2] in ("true", "false") else int(m[2])), ""
 
 
-def set_frame_cap(n):
+def set_own(name, value):
     f = _saved_settings()
     text = f.read_text("utf-8") if f else ""
-    if not CAP.search(text):
-        raise ValueError(frame_cap()[1])
+    if not _slot(name).search(text):
+        raise ValueError(own(name)[1])
     shutil.copy2(f, f.with_name(f.name + ".bak"))
-    write_atomic(f, CAP.sub(lambda m: f"{m[1]}{int(n)}{m[3]}", text, count=1))
+    write_atomic(f, _slot(name).sub(lambda m: f"{m[1]}{str(value).lower()}{m[3]}", text, count=1))
 
 
 # --------------------------------------------------------------- graphics card

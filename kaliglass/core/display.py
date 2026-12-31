@@ -34,14 +34,33 @@ def parse(text):
     return out
 
 
+def edids(text):
+    """xrandr --prop -> {screen: (monitor name, highest rate it says it can do)}, straight from the monitor's own data block."""
+    out = {}
+    for name, body in re.findall(r"^(\S+) connected.*\n((?:[ \t].*\n?)*)", text, re.M):
+        m = re.search(r"EDID:\s*\n((?:\s+[0-9a-f]{32}\n?)+)", body)
+        raw = bytes.fromhex("".join(m[1].split())) if m else b""
+        title, top = "", 0
+        for at in (54, 72, 90, 108):
+            d = raw[at:at + 18]
+            if d[:4] == b"\0\0\0\xfc":
+                title = d[5:].split(b"\n")[0].decode("ascii", "replace").strip()
+            elif d[:4] == b"\0\0\0\xfd":
+                top = d[6] + (255 if d[4] & 2 else 0)
+        out[name] = title, top
+    return out
+
+
 def screens():
     """(list, reason it is empty)."""
     if session_type() != "x11":
         return [], T("Screen modes can be changed only in an X11 session.")
-    ok, out = run("xrandr", "--query")
+    ok, out = run("xrandr", "--prop")
     if not ok:
         return [], out
-    found = [s for s in parse(out) if s["modes"]]
+    found, told = [s for s in parse(out) if s["modes"]], edids(out)
+    for s in found:
+        s["monitor"], s["claims"] = told.get(s["name"], ("", 0))
     return found, "" if found else T("No connected screen was reported.")
 
 
@@ -97,7 +116,8 @@ def try_custom(name, w, h, hz):
         mode = next((m for s in screens()[0] if s["name"] == name for m in s["modes"] if m[3] == title), None)
         if mode:
             return mode, ""
-    return None, T("The graphics driver refused this mode. NVIDIA's driver accepts only modes the monitor itself reports.") + (f" ({why})" if why else "")
+    log.warning("custom mode: %s", why)
+    return None, T("The graphics driver refused this mode.")
 
 
 def drop_custom(name, mode):

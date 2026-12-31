@@ -9,7 +9,7 @@ from PySide6.QtCore import (QEasingCurve, QFileSystemWatcher, QPoint, QPointF, Q
 from PySide6.QtGui import QColor, QFont, QIcon, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRegion
 from PySide6.QtWidgets import QApplication, QMenu, QWidget
 
-from ..core import apps, desktop, lens, live, panel, shellctl, themes
+from ..core import apps, desktop, effects, lens, live, panel, perf, shellctl, themes
 from ..core.settings import Settings
 from ..core.util import config_dir, config_home, data_home, log
 from ..core.x11 import DOCK, X
@@ -31,6 +31,12 @@ class Pane(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_X11NetWmWindowTypeDock)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
+
+    def showEvent(self, e):
+        """With some graphics drivers picom keeps the empty first picture of a new window. A new size makes it look again."""
+        super().showEvent(e)
+        QTimer.singleShot(500, self, lambda: self.resize(self.width(), self.height() + 1))
+        QTimer.singleShot(650, self, lambda: self.resize(self.width(), self.height() - 1))
 
     def glass(self, p, rect, flat=False):
         """Paint glass for a local rect. The costly part is kept until place, wallpaper or options change."""
@@ -354,23 +360,35 @@ class Music(Card):
         self.track, self.busy, self.art, self.art_url, self.seen = None, False, None, "", 0.0
         self.timer = QTimer(self, interval=2000, timeout=self.ask)
         self.timer.start()
+        self.turn = 0.0
+        self.spin = QTimer(self, interval=50, timeout=self.spun)
         self.ask()
 
+    def spun(self):
+        self.turn = (self.turn + 1.5) % 360
+        self.update(self.cover.toAlignedRect())
+
+    @property
+    def cover(self):
+        b = self.box
+        return QRectF(b.left() + 13, b.top() + 14, 88, 88)
+
     def ask(self):
-        if not self.busy:
+        if not self.busy and not self.shell.gaming:
             self.busy = True
             later(self, live.now_playing, self.got)
 
     def got(self, tr, err):
         self.busy, self.track, self.seen = False, tr, time.monotonic()
         self.timer.setInterval(2000 if tr else 6000)
-        if tr and tr["art"] != self.art_url:
+        if tr and (tr["art"] != self.art_url or not self.art):        # browsers can name the picture before they have saved it
             self.art_url, self.art = tr["art"], None
             if tr["art"].startswith("file://"):              # pictures on the web are not fetched
                 from urllib.parse import unquote
                 img = QImage(unquote(tr["art"][7:]))
                 self.art = None if img.isNull() else QPixmap.fromImage(img.scaled(168, 168, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation))
         self.setVisible(bool(tr))
+        self.spin.start() if tr and tr["playing"] and D.animations and not self.shell.gaming else self.spin.stop()
         self.update()
 
     def knobs(self):
@@ -392,20 +410,28 @@ class Music(Card):
         self.glass(p, b)
         if not tr:
             return
-        cover = QRectF(b.left() + 14, b.top() + 14, 84, 88)
-        path = QPainterPath()
-        path.addRoundedRect(cover, 16, 16)
+        cover = self.cover               # the picture is a record that turns while music plays
+        path, hole = QPainterPath(), QPainterPath()
+        path.addEllipse(cover)
+        hole.addEllipse(cover.center(), 7, 7)
+        path -= hole
         p.save()
+        p.translate(cover.center())
+        p.rotate(self.turn)
+        p.translate(-cover.center())
         p.setClipPath(path)
         if self.art:
             s = self.art.size()
-            p.drawPixmap(cover, self.art, QRectF((s.width() - 160) / 2, (s.height() - 168) / 2, 160, 168))
+            p.drawPixmap(cover, self.art, QRectF((s.width() - 168) / 2, (s.height() - 168) / 2, 168, 168))
         else:
             g = QLinearGradient(cover.topLeft(), cover.bottomRight())
             g.setColorAt(0, QColor(self.shell.theme.accent))
             g.setColorAt(1, QColor(self.shell.theme.accent2))
             p.fillPath(path, g)
-            p.drawPixmap(QRectF(cover.center().x() - 18, cover.center().y() - 18, 36, 36), pixmap("music", "#ffffff", 36), QRectF(0, 0, 72, 72))
+            p.drawPixmap(QRectF(cover.center().x() - 12, cover.top() + 6, 24, 24), pixmap("music", "#ffffff", 24), QRectF(0, 0, 48, 48))
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor(255, 255, 255, 110), 1.4))
+        p.drawPath(path)
         p.restore()
         x, w = b.left() + 112, b.width() - 128
         self.write(p, QRectF(x, b.top() + 13, w, 22), tr["title"], 14, QFont.DemiBold)
@@ -433,7 +459,7 @@ class Music(Card):
 
 
 class Weather(Card):
-    name, size_ = "weather", (340, 206)
+    name, size_ = "weather", (380, 206)
     WORDS = {"sun": "Clear", "moon": "Clear", "cloud": "Cloudy", "fog": "Fog", "rain": "Rain", "snow": "Snow", "storm": "Thunderstorm"}
 
     def __init__(self, shell):
@@ -453,6 +479,7 @@ class Weather(Card):
     def got(self, d, err):
         self.data, self.failed = d or self.data, bool(err)
         self.timer.setInterval(2 * 60 * 1000 if err else 30 * 60 * 1000)
+        self.setVisible(bool(self.shell.opt["city"] and self.data))
         self.update()
 
     def paintEvent(self, e):
@@ -466,15 +493,12 @@ class Weather(Card):
         right = Qt.AlignRight | Qt.AlignVCenter
         self.write(p, QRectF(b.right() - 206, b.top() + 14, 190, 30), time.strftime("%H:%M"), 26, QFont.Light, right)
         self.write(p, QRectF(b.right() - 206, b.top() + 46, 190, 18), loc.toString(day, "dddd، d MMMM" if lang() == "ar" else "dddd, d MMMM"), 12, align=right, dim=.85)
-        city = self.shell.opt["city"]
-        if not city or not d:
-            msg = t("Add your city in KALI GLASS, Glass shell") if not city else t("No internet connection. Trying again soon.") if self.failed else t("Getting the weather")
-            self.write(p, QRectF(b.left() + 18, b.bottom() - 52, b.width() - 36, 34), msg, 12, align=Qt.AlignCenter, dim=.85)
+        if not d:
             return
         p.drawPixmap(QRectF(b.left() + 16, b.top() + 12, 58, 58), pixmap(d["icon"], self.ink.name(), 58), QRectF(0, 0, 116, 116))
         self.write(p, QRectF(b.left() + 18, b.top() + 78, 130, 58), f"{d['temp']}°", 50, QFont.Light)
         self.write(p, QRectF(b.left() + 18, b.top() + 138, 130, 20), t(self.WORDS[d["icon"]]), 13, QFont.Medium)
-        self.write(p, QRectF(b.left() + 18, b.top() + 160, 130, 20), city, 12, dim=.85)
+        self.write(p, QRectF(b.left() + 18, b.top() + 160, 130, 20), self.shell.opt["city"], 12, dim=.85)
         w = 44
         for i, (hour, icon, temp) in enumerate(d["hours"]):
             x = b.right() - 14 - w * (len(d["hours"]) - i)
@@ -484,6 +508,53 @@ class Weather(Card):
             self.write(p, QRectF(x, b.top() + 142, w, 18), f"{temp}°", 12, QFont.Medium, mid)
 
 
+class Vitals(Card):
+    """Processor, graphics card and memory as three rings, plus their heat."""
+    name, size_ = "vitals", (380, 116)
+
+    def __init__(self, shell):
+        super().__init__(shell)
+        self.sampler, self.now, self.busy = perf.Sampler(), None, False
+        self.timer = QTimer(self, interval=3000, timeout=self.ask)
+        self.timer.start()
+        self.ask()
+
+    def ask(self):
+        if not self.busy and not self.shell.gaming:
+            self.busy = True
+            later(self, self.sampler.sample, self.got)
+
+    def got(self, s, err):
+        self.busy, self.now = False, s
+        self.setVisible(bool(s))
+        self.update()
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        b, s = self.box, self.now
+        self.glass(p, b)
+        if not s:
+            return
+        g = s["gpu"] or {}
+        rings = [("CPU", s["cpu"], s["temp"]), ("GPU", g.get("load"), g.get("temp")), ("RAM", s["mem"].percent, None)]
+        step = b.width() / 3
+        for i, (name, v, heat) in enumerate(rings):
+            r = QRectF(b.left() + step * i + 16, b.top() + 30, 56, 56)
+            c = QColor(self.ink)
+            c.setAlphaF(.22)
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(c, 5, Qt.SolidLine, Qt.RoundCap))
+            p.drawEllipse(r)
+            if v:
+                p.setPen(QPen(QColor(D.bad if v >= 90 else self.ink), 5, Qt.SolidLine, Qt.RoundCap))
+                p.drawArc(r, 90 * 16, int(-57.6 * v))
+            self.write(p, r, "–" if v is None else f"{v:.0f}", 16, QFont.Medium, Qt.AlignCenter)
+            self.write(p, QRectF(r.right() + 9, r.top() + (8 if heat else 19), 46, 20), name, 13, QFont.Medium)
+            if heat:
+                self.write(p, QRectF(r.right() + 9, r.top() + 28, 46, 18), f"{heat:.0f}°", 12, dim=.8)
+
+
 class Shell:
     """Owns the panes and tells them when windows, wallpaper, options or the screen change."""
 
@@ -491,7 +562,8 @@ class Shell:
         self.app, self.x, self.split = app, X(), False
         self.backend = desktop.detect()
         self.stamp, self.wall_key, self.wall = 0, None, QImage(8, 8, QImage.Format_RGB32)
-        self.panel = self.dock = self.music = self.weather = None
+        self.panel = self.dock = self.music = self.weather = self.vitals = None
+        self.gaming = False           # a full-screen window is in front, so nothing here needs to work
         self.load()
         self.apps = apps.installed()
         if not self.state["seeded"]:
@@ -572,17 +644,20 @@ class Shell:
         self.dock = self._have(self.dock, o["dock"], Dock)
         self.music = self._have(self.music, o["media"], Music)
         self.weather = self._have(self.weather, o["weather"], Weather)
-        w = self.geo.width()
+        self.vitals = self._have(self.vitals, o["vitals"], Vitals)
+        y = 62
+        for card, there in ((self.weather, bool(o["city"])), (self.vitals, True), (self.music, True)):
+            if card:
+                card.place([self.geo.width() - card.width() - 12, y])
+                y += card.height() - 16 if there else 0
         if self.weather:
-            self.weather.place([w - self.weather.width() - 12, 62])
-            self.weather.show()
+            if not o["city"]:
+                self.weather.hide()
             if self.weather.where != (o["lat"], o["lon"]):
                 self.weather.data = None
                 self.weather.ask()
-        if self.music:
-            self.music.place([w - self.music.width() - 12, 62 + (self.weather.height() - 16 if self.weather else 0)])
         self.sync()
-        for v in (self.panel, self.dock, self.music, self.weather):
+        for v in (self.panel, self.dock, self.music, self.weather, self.vitals):
             if v:
                 v.update()
 
@@ -597,6 +672,12 @@ class Shell:
 
     def sync(self):
         everything = self.x.windows()
+        gaming = any(w["fullscreen"] and w["active"] for w in everything)
+        if gaming != self.gaming:
+            self.gaming = gaming
+            self.pulse.stop() if gaming else self.pulse.start()
+            if gaming and self.music:
+                self.music.spin.stop()
         if self.dock:
             self.dock.sync([w for w in everything if w["type"].endswith(("NORMAL", "DIALOG")) and not w["skip"]])
         self.sync_panel(everything)
@@ -644,6 +725,7 @@ def main():
     else:
         log.error("glass shell: no compositor")
         return 1
+    effects.refresh(desktop.detect(), Settings()["picom"])
     app = QApplication(["kali-glass-shell"])
     app.setDesktopFileName("kali-glass-shell")
     app.setQuitOnLastWindowClosed(False)

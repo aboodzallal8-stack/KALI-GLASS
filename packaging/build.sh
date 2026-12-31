@@ -38,7 +38,7 @@ Section: x11
 Priority: optional
 Installed-Size: $(du -sk "$d/usr" | cut -f1)
 Depends: python3 (>= 3.11), python3-pyside6.qtcore, python3-pyside6.qtgui, python3-pyside6.qtwidgets, python3-pyside6.qtsvg, python3-psutil, libxcb-cursor0, libx11-6, libglib2.0-bin, x11-xserver-utils
-Recommends: picom
+Recommends: picom, python3-pyside6.qtopengl, python3-pyside6.qtopenglwidgets, libnotify-bin, iputils-ping, pkexec
 Description: Liquid Glass desktop customization suite
  Glass panel and dock, themes, wallpapers, window and screen settings, blur,
  live readings, a cleaner, backups and a Roblox FastFlag editor in one app.

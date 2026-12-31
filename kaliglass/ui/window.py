@@ -1,5 +1,7 @@
 """Main window, navigation, search, and the context every page talks to."""
-from PySide6.QtCore import Property, QEasingCurve, QObject, QPropertyAnimation, QRect, QRectF, QStringListModel, Qt, QTimer, Signal
+import os
+
+from PySide6.QtCore import Property, QEasingCurve, QObject, QPoint, QPropertyAnimation, QRect, QRectF, QStringListModel, Qt, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QLinearGradient, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (QApplication, QCompleter, QFrame, QHBoxLayout, QLineEdit, QMainWindow, QScrollArea, QStackedWidget, QVBoxLayout)
 
@@ -11,14 +13,14 @@ from .glass import D, Backdrop, Glass, Toast, alpha, button, label, later, row
 from .i18n import lang, t
 from .pages.flags import FlagsPage
 from .pages.keep import BackupPage, SettingsPage
-from .pages.more import CleanPage, DisplayPage, ShellPage
+from .pages.more import CleanPage, DisplayPage, LoginPage, ShellPage
 from .pages.look import StudioPage, ThemesPage, WallpaperPage, screen_size, screens
 from .pages.system import CompatPage, DashboardPage, DesktopPage, EffectsPage, PerformancePage, WindowsPage
 
 PAGES = [("dashboard", "Dashboard", DashboardPage), None,
-         ("shell", "Glass shell", ShellPage), ("themes", "Themes", ThemesPage), ("studio", "Theme Studio", StudioPage), ("wallpaper", "Wallpaper", WallpaperPage), None,
+         ("shell", "Glass shell", ShellPage), ("login", "Login screen", LoginPage), ("themes", "Themes", ThemesPage), ("studio", "Theme Studio", StudioPage), ("wallpaper", "Wallpaper", WallpaperPage), None,
          ("desktop", "Desktop", DesktopPage), ("windows", "Windows", WindowsPage), ("effects", "Effects", EffectsPage), ("display", "Screen", DisplayPage), None,
-         ("flags", "Roblox flags", FlagsPage), ("performance", "Performance", PerformancePage), ("clean", "Cleaner", CleanPage), ("compat", "Compatibility", CompatPage), None,
+         ("flags", "Roblox", FlagsPage), ("performance", "Performance", PerformancePage), ("clean", "Cleaner", CleanPage), ("compat", "Compatibility", CompatPage), None,
          ("backup", "Backup", BackupPage), ("settings", "Settings", SettingsPage)]
 
 
@@ -70,8 +72,12 @@ class Context(QObject):
         self.settings.put("animations", on)
         D.animations = on
 
-    def set_language(self, code):
+    def set_language(self, code, page="settings"):
         self.settings.put("language", code)
+        self.rebuild(page)
+
+    def set_moving(self, on):
+        self.settings.put("moving_glass", on)
         self.rebuild("settings")
 
     def set_titlebar(self, on):
@@ -325,8 +331,8 @@ class Search(QLineEdit):
             self.go(self.comp.currentCompletion())
 
 
-class Root(Backdrop):
-    """Backdrop that also resizes the frameless window from its edges."""
+class Edges:
+    """Resizes and moves the frameless window from its background."""
     EDGE = 7
 
     def _edges(self, pos):
@@ -357,6 +363,25 @@ class Root(Backdrop):
             self.window().zoom()
 
 
+class Root(Edges, Backdrop):
+    pass
+
+
+def liquid_root():
+    """The moving background, or None when this computer should use the still one."""
+    try:
+        from .liquid import Liquid, real_card
+    except ImportError as e:              # Debian ships Qt's OpenGL parts as separate packages
+        log.info("still glass: %s", e)
+        return None
+    if not (os.environ.get("KALIGLASS_GL") or real_card()):
+        return None
+
+    class LiquidRoot(Edges, Liquid):
+        pass
+    return LiquidRoot()
+
+
 class Window(QMainWindow):
     def __init__(self, ctx):
         super().__init__()
@@ -372,15 +397,24 @@ class Window(QMainWindow):
             self.setAttribute(Qt.WA_TranslucentBackground)
         self.setMinimumSize(980, 620)
         self.resize(*ctx.settings["window"])
-        self.root = Root()
+        self.root = None
+        if ctx.settings["moving_glass"] and QApplication.platformName() == "xcb":
+            ctx.settings.put("moving_glass", False)          # stays off if the graphics driver takes the app down here
+            self.root = liquid_root()
+            if self.root:
+                QTimer.singleShot(2500, self, self.proven)
+            else:
+                ctx.settings.put("moving_glass", True)
+        self.root = self.root or Root()
         self.root.corner = 18 if self.rounded else 0
         self.setCentralWidget(self.root)
         self.nav, self.stack = Nav(self), QStackedWidget()
         self.search = Search(self)
         self.pages, self.now = {}, None
         self.mode_b = button("", self.flip_mode, "moon", "icon", t("Switch between light and dark"))
+        self.lang_b = button("English" if lang() == "ar" else "العربية", lambda: self.ctx.set_language("en" if lang() == "ar" else "ar", self.key), kind="tab", tip="العربية / English")
         mark = label("KALI GLASS", "head")
-        head = row(mark, None, self.search, None, self.mode_b, gap=4)
+        head = row(mark, None, self.search, None, self.lang_b, self.mode_b, gap=4)
         head.setContentsMargins(8, 0, 0, 0)
         if self.frameless:
             for ico, fn, tip in (("min", self.showMinimized, t("Minimize")), ("max", self.zoom, t("Maximize")), ("close", self.close, t("Close"))):
@@ -411,19 +445,32 @@ class Window(QMainWindow):
         self.open("dashboard")
         self.nav.b["dashboard"].setFocus()
 
+    def proven(self):
+        """The moving glass drew a picture, so keep it; otherwise go back to the still one."""
+        if self.root.good:
+            self.ctx.settings.put("moving_glass", True)
+        elif self.isVisible():
+            log.warning("moving glass did not draw, using the still one")
+            self.ctx.rebuild("dashboard")
+
     def open(self, key):
         """Show a page, building it the first time it is needed."""
         if key not in self.pages:
             cls = next(e[2] for e in PAGES if e and e[0] == key)
             self.pages[key] = cls(self.ctx)
             self.stack.addWidget(self.pages[key])
-        page = self.pages[key]
+        page, self.key = self.pages[key], key
         if self.now is not page:
             if self.now:
                 self.now.left()
             self.now = page
             self.stack.setCurrentWidget(page)
             self.nav.select(key)
+            if D.ms(1) and self.isVisible():             # the new page rises into place
+                self._slide = QPropertyAnimation(page, b"pos", page, duration=420, easingCurve=QEasingCurve.OutCubic)
+                self._slide.setStartValue(QPoint(0, 46))
+                self._slide.setEndValue(QPoint(0, 0))
+                self._slide.start()
             page.entered()
         return page
 

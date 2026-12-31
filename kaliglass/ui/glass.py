@@ -250,13 +250,15 @@ class Backdrop(QWidget):
 
 def paint_glass(w, p, rect, radius, strength=1.0):
     """Blurred backdrop + tint + a refracting rim that bends the sharp picture, as thick glass does."""
-    root = w.window().findChild(Backdrop, "root") if w.window() else None
+    root = w.window().findChild(QWidget, "root") if w.window() else None
+    if getattr(root, "live", False):
+        return                    # liquid.py draws it on the graphics card
     p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
     rect = QRectF(rect)
     outer = QPainterPath()
     outer.addRoundedRect(rect, radius, radius)
     tint = alpha(D.theme.tint, min(1.0, D.theme.opacity / 100 * strength))
-    if root and root.soft:
+    if isinstance(root, Backdrop) and root.soft:
         o = QPointF(w.mapTo(root, QPoint(0, 0)))
         kx, ky = root.soft.width() / max(1, root.width()), root.soft.height() / max(1, root.height())
 

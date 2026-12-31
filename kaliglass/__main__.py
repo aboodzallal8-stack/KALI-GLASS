@@ -6,6 +6,24 @@ import sys
 from . import __version__
 
 
+def play(url):
+    """Also used by the menu entry and by links on the website, so Roblox must open even when something here fails."""
+    from .core import servers
+    from .core.settings import Settings
+    from .core.util import log, setup_logging
+    from .ui.i18n import set_language, t
+    setup_logging()
+    s = Settings()
+    set_language(s["language"])
+    run = servers.Session(s, t)
+    try:
+        run.play(url)
+    except Exception:
+        log.exception("playing")
+        return 0 if hasattr(run, "began") else 1          # 1 lets the start script open Sober itself
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(prog="kali-glass", description="Liquid Glass desktop customization for Kali Linux")
     ap.add_argument("--version", action="version", version=f"KALI GLASS {__version__}")
@@ -14,10 +32,13 @@ def main():
     ap.add_argument("--safe", action="store_true", help="use the version that was installed, not one fetched by the updater")
     ap.add_argument("--shell", action="store_true", help="run the glass panel, dock and desktop cards")
     ap.add_argument("--shell-off", action="store_true", help="stop the glass shell and put the XFCE panel back")
+    ap.add_argument("--play", nargs="?", const="", metavar="LINK", help="open Roblox with your settings and look for a good server")
     a = ap.parse_args()
     if not os.environ.pop("KALIGLASS_COPY", None) and not a.safe:      # popped, so programs started from here do not inherit it
         from .core import update
         update.hand_over(sys.argv[1:])         # does not come back when a newer copy exists
+    if a.play is not None:
+        return play(a.play)
     if a.shell_off:
         from .core import shellctl
         shellctl.set_autostart(False)
@@ -39,14 +60,18 @@ def main():
     setup_logging()
     try:
         from PySide6.QtCore import Qt, QTimer
-        from PySide6.QtGui import QIcon
+        from PySide6.QtGui import QIcon, QSurfaceFormat
         from PySide6.QtWidgets import QApplication
     except ImportError as e:
         sys.exit(f"PySide6 is missing or broken ({e}). Run install.sh again, or: sudo apt install python3-pyside6.qtwidgets python3-pyside6.qtsvg")
-    from .ui.glass import D, load_fonts
+    from .core import effects, servers, shellctl
+    from .ui.glass import D, later, load_fonts
     from .ui.i18n import lang
     from .ui.window import PAGES, Context, Window
 
+    fmt = QSurfaceFormat.defaultFormat()
+    fmt.setAlphaBufferSize(8)              # see-through window corners with the moving glass
+    QSurfaceFormat.setDefaultFormat(fmt)
     app = QApplication(["kali-glass"])     # also becomes the window class that the menu entry matches
     app.setApplicationName("kali-glass")
     app.setApplicationDisplayName("KALI GLASS")
@@ -74,6 +99,8 @@ def main():
     if a.page in keys:
         win.open(a.page)
     win.show()
+    later(ctx, lambda: (effects.refresh(ctx.backend, ctx.settings["picom"]), shellctl.renew(ctx.backend),
+                          servers.always() and servers.set_always(True)), lambda *_: None)
     if ctx.settings["auto_update"]:
         QTimer.singleShot(4000, lambda: ctx.update_now(quiet=True))
         again = QTimer(interval=6 * 3600 * 1000, timeout=lambda: ctx.update_now(quiet=True))

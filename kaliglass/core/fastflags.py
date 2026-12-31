@@ -2,6 +2,7 @@
 
 Written from scratch for Linux. It edits documented configuration files only and never touches a running Roblox process.
 """
+import base64
 import json
 import re
 import shutil
@@ -52,23 +53,29 @@ def fetch_allowlist(url=LIVE_URL):
     req = urllib.request.Request(url, headers={"User-Agent": "KaliGlass/1.0"})
     with urllib.request.urlopen(req, timeout=15) as r:
         data = json.loads(r.read(MAX_FILE))
-    found = set()
-
-    def walk(x):
-        if isinstance(x, dict):
-            for k, v in x.items():
-                walk(k)
-                walk(v)
-        elif isinstance(x, list):
-            for v in x:
-                walk(v)
-        elif isinstance(x, str):
-            found.update(p for p in re.split(r"[\s,;]+", x) if FLAG_NAME.fullmatch(p))
-    walk(data)
+    data = data.get("applicationSettings", data) if isinstance(data, dict) else {}
+    try:        # one text value holds a signed table, packed as base64
+        found = {n for n in json.loads(base64.b64decode(data["DFStringAllowedPublicFlags"]))["Allowed"] if FLAG_NAME.fullmatch(n)}
+    except (KeyError, TypeError, ValueError):
+        found = set()
     if not found:
         raise ValueError(T("Roblox answered, but the answer holds no flag names. The built-in list stays in use."))
     write_json(_live_file(), {"date": time.strftime("%Y-%m-%d"), "flags": sorted(found)})
+    write_json(_every_file(), {k: str(v)[:80] for k, v in data.items() if FLAG_NAME.fullmatch(k)})
     return found
+
+
+def _every_file():
+    return data_dir() / "every-flag.json"
+
+
+def every_flag():
+    """{name: value Roblox uses now} for every flag in Roblox's own settings, once the list was fetched."""
+    try:
+        d = json.loads(_every_file().read_text("utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
 # --------------------------------------------------------------- JSON with comments
@@ -210,7 +217,7 @@ class SoberTarget:
 
     def running(self):
         for p in psutil.process_iter(["name", "cmdline"]):
-            if (p.info["name"] or "") in (self.id, f"{self.id}_services") or any(self.flatpak in a for a in (p.info["cmdline"] or [])[:6]):
+            if (p.info["name"] or "") in (self.id, f"{self.id}_services") or self.flatpak in (p.info["cmdline"] or [])[:12]:
                 return True
         return False
 
@@ -235,7 +242,6 @@ class SoberTarget:
         if self.read() != flags:
             raise OSError(T("The file did not keep the new flags"))
 
-
     def stop(self):
         """Close Roblox and wait until it is really gone, so it cannot write over the new settings."""
         run("flatpak", "kill", self.flatpak)
@@ -245,10 +251,10 @@ class SoberTarget:
             time.sleep(.2)
         return False
 
-    def start(self):
+    def start(self, link=""):
         if not shutil.which("flatpak"):
             raise OSError(T("flatpak is not installed, so Roblox cannot be started from here."))
-        subprocess.Popen(["flatpak", "run", self.flatpak], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        subprocess.Popen(["flatpak", "run", self.flatpak, *([link] if link else [])], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
     # --- Sober's own options ------------------------------------------------
     def option(self, name, default):

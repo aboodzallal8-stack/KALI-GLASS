@@ -8,6 +8,7 @@ DEFAULTS = {
     "theme": "abyss",
     "mode": "theme",           # theme = as designed, or dark / light
     "animations": True,
+    "moving_glass": True,      # needs a graphics card
     "refresh_ms": 1500,
     "system_titlebar": False,
     "auto_backups": 15,
@@ -20,6 +21,10 @@ DEFAULTS = {
     "auto_update": True,
     "roblox_fullscreen": True,
     "roblox_power": True,
+    "finder": True,            # look for a better server when the ping is high
+    "finder_inside": False,    # also for games picked inside Roblox itself
+    "finder_ping": 0,          # 0 = learn it
+    "finder_few": False,
 }
 
 

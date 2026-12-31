@@ -20,7 +20,7 @@ def collect():
     out = set()
     for f in ROOT.rglob("*.py"):
         for n in ast.walk(ast.parse(f.read_text("utf-8"))):
-            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in ("t", "T") and n.args:
+            if isinstance(n, ast.Call) and getattr(n.func, "id", getattr(n.func, "attr", "")) in ("t", "T") and n.args:
                 out |= set(consts(n.args[0]))
             elif isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "create" and len(n.args) > 1:
                 out |= set(consts(n.args[1]))                      # backup reasons
@@ -32,16 +32,24 @@ def collect():
                 names = [x.id for tg in n.targets for x in ast.walk(tg) if isinstance(x, ast.Name)]
                 if set(names) & TABLES:
                     out |= {v.value for v in n.value.values}
+                elif names == ["EASY"]:
+                    out |= {v.value for e in n.value.elts for v in e.elts[4:]}
+                elif names == ["EXPERT"]:
+                    out |= {e.elts[1].value for e in n.value.elts}
+                elif names == ["CABLE"]:
+                    out.add(n.value.value)
                 elif names == ["PAGES"]:
                     out |= {e.elts[1].value for e in n.value.elts if isinstance(e, ast.Tuple)}
                 elif names[:1] in (["title"], ["lead"]) and isinstance(n.value, (ast.Tuple, ast.Constant)):
                     vals = n.value.elts[:2] if isinstance(n.value, ast.Tuple) else [n.value]
-                    out |= {v.value for v in vals if isinstance(v, ast.Constant)}
+                    out |= {v.value for v in vals if isinstance(v, ast.Constant) and isinstance(v.value, str)}
     out |= {k.capitalize() for k in "blue teal green yellow orange red pink purple slate".split()}
     out |= {"Applications", "Window frames", "Panel", "Wallpaper", "Manual backup", "Processor", "Memory", "Graphics", "Home disk",
             "Download", "Upload", "Unknown desktop", "Blur strength", "Round window corners", "Unfocused windows", "Shadow strength"}
     out |= {"Glass top panel", "Splits your panel into three floating pieces of glass.", "Dock", "Your apps along the bottom. Right-click an app to keep or remove it.",
-            "Music card", "Shows what is playing in your browser or music app.", "Clock and weather card", "Drag the cards anywhere you like.",
+            "Music card", "Shows what is playing in your browser or music app.", "Clock and weather card", "Appears once you save your city below. Drag the cards anywhere you like.",
+            "Computer card", "Processor, graphics card and memory, with their heat.",
+            "Show where the server is", "Sober tells the server's country when you join.", "Sharper picture on 4K screens", "Leave it off on a normal screen.",
             "GameMode", "Gives the game more processor time while it runs.", "OpenGL instead of Vulkan", "Only for crashes or a black screen. Vulkan is faster on NVIDIA."}
     out |= {json.loads(f.read_text("utf-8"))["note"] for f in (ROOT / "assets/flag_presets").glob("*.json")}
     return {s for s in out if any(c.isalpha() for c in s)} - {"bad backup id", "no X display"}

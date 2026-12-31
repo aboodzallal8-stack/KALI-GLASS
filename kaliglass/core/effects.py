@@ -65,6 +65,8 @@ def make_config(values):
 backend = "glx";
 vsync = true;
 use-damage = false;   # partial redraws leave stale pieces on some drivers
+unredir-if-possible = true;   # full-screen games go straight to the screen, without the compositor's delay
+unredir-if-possible-exclude = [ "window_type = 'desktop'", "window_type = 'dock'" ];
 
 blur: {{
   method = "{'dual_kawase' if v['blur'] else 'none'}";
@@ -136,6 +138,19 @@ def start(backend, values):
         log.error("picom failed: %s", text)
         return False, (re.sub(r"\x1b\[[0-9;]*m", "", text).splitlines() or [T("picom stopped right away")])[-1]
     return True, ""
+
+
+def refresh(backend, values):
+    """Bring a config written by an older version up to date. Version 1.0 blurred the panel, which hid the glass under it."""
+    f = config_file()
+    if not f.exists() or f.read_text("utf-8", "replace") == make_config(values):
+        return False
+    log.info("picom settings brought up to date")
+    if ours():
+        start(backend, values)
+    else:
+        write_atomic(f, make_config(values))
+    return True
 
 
 def set_autostart(on):

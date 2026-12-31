@@ -119,7 +119,7 @@ def test_glass_shell_and_way_back(be, monkeypatch):
         kept = [i for p in (101, 102, 103) for i in panel._array(f"/panels/panel-{p}/plugin-ids") if i < 9000]
         assert sorted(kept) == sorted(had)
         x = X()
-        want = {"KALI GLASS panel", "KALI GLASS dock", "KALI GLASS weather"}
+        want = {"KALI GLASS panel", "KALI GLASS dock", "KALI GLASS vitals"}
         assert pump(lambda: want <= {w["title"] for w in x.windows()}, 15)
         dock = next(w for w in x.windows() if w["title"] == "KALI GLASS dock")
         assert x.prop(dock["id"], "_NET_WM_STRUT_PARTIAL")[3] > 40

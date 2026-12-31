@@ -14,7 +14,7 @@ from .desktop import compositor_running, session_type
 from .util import config_dir, config_home, data_dir, log, write_atomic, write_json
 
 T = lambda s: s
-DEFAULTS = {"panel": True, "dock": True, "media": True, "weather": True, "city": "", "lat": 0.0, "lon": 0.0, "tint": 14, "frost": 1}
+DEFAULTS = {"panel": True, "dock": True, "media": True, "weather": True, "vitals": True, "city": "", "lat": 0.0, "lon": 0.0, "tint": 14, "frost": 1}
 
 
 def options_file():
@@ -97,7 +97,7 @@ def start(backend):
     return (True, "") if processes() else (False, T("The glass shell did not start. The log has details."))
 
 
-def stop():
+def _end():
     ps = processes()
     for p in ps:
         try:
@@ -105,7 +105,25 @@ def stop():
         except psutil.Error:
             pass
     psutil.wait_procs(ps, timeout=4)
+
+
+def stop():
+    _end()
     return panel.undo()
+
+
+def renew(backend):
+    """After an update the glass on the desktop still runs the old version; swap it, and leave the panel alone."""
+    def old(p):
+        try:
+            return p.cwd() != _root() or p.create_time() < os.stat(Path(_root()) / "kaliglass/__init__.py").st_ctime
+        except (psutil.Error, OSError):
+            return False
+    if any(old(p) for p in processes()):
+        log.info("restarting the glass shell with this version")
+        _end()
+        return start(backend)[0]
+    return False
 
 
 def set_panel(on):
