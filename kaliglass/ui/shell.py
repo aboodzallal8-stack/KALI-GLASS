@@ -9,10 +9,11 @@ from PySide6.QtCore import (QEasingCurve, QFileSystemWatcher, QPoint, QPointF, Q
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QIcon, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QRegion
 from PySide6.QtWidgets import QApplication, QMenu, QWidget
 
-from ..core import apps, desktop, effects, lens, live, panel, perf, shellctl, themes
+from ..core import apps, desktop, effects, lens, live, panel, perf, regions, roblox, servers, shellctl, themes, update
 from ..core.settings import Settings
 from ..core.util import config_dir, config_home, data_home, log
 from ..core.x11 import DOCK, X
+from . import globe
 from .glass import FONT, D, later, load_fonts
 from .i18n import lang, set_language, t
 from .icons import pixmap
@@ -631,6 +632,44 @@ class Vitals(Card):
                 self.write(p, QRectF(r.right() + 9, r.top() + 28, 46, 18), f"{heat:.0f}°", 12, dim=.8)
 
 
+class Earth(Card):
+    """The Earth with the server you play on, or the nearest server city. Reads only what the server finder wrote down."""
+    name, size_ = "earth", (380, 176)
+
+    def __init__(self, shell):
+        super().__init__(shell)
+        self.now, self.near, self.key = None, None, 0
+        self.timer = QTimer(self, interval=5000, timeout=self.ask)
+        self.timer.start()
+        self.ask()
+
+    def ask(self):
+        known = {k: v["ms"] for k, v in regions.known().items() if v["ms"] is not None}
+        near = min(known, key=known.get, default=None)
+        at = next((c for c in regions.shipped() if c["city"] == near), None)
+        new = servers.playing(), at and {**at, "ms": known[near]}, (self.shell.opt["lat"], self.shell.opt["lon"])
+        if new != self.key:
+            self.key, (self.now, self.near, _) = new, new
+            self.setVisible(bool(self.now or self.near))
+            self.update()
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        b, s = self.box, self.now or self.near
+        self.glass(p, b)
+        if not s:
+            return
+        o = self.shell.opt
+        me, at = (o["lat"], o["lon"]) if o["city"] else None, tuple(s["at"])
+        globe.paint(p, QRectF(b.left() + 8, b.top() + 8, 160, 160), at[0] * .7, at[1], [{**s, "at": at}], me, at, .35, names=0)
+        x, w = b.left() + 182, b.width() - 198
+        self.write(p, QRectF(x, b.top() + 26, w, 20), (self.now["name"] or "Roblox") if self.now else t("Nearest Roblox servers"), 13, QFont.Medium)
+        self.write(p, QRectF(x, b.top() + 50, w, 30), s["city"], 20, QFont.Medium)
+        if s["ms"] is not None:
+            self.write(p, QRectF(x, b.top() + 88, w, 50), f"\u200e{s['ms']} ms", 38, QFont.Light)
+
+
 class Shell:
     """Owns the panes and tells them when windows, wallpaper, options or the screen change."""
 
@@ -638,7 +677,8 @@ class Shell:
         self.app, self.x, self.split = app, X(), False
         self.backend = desktop.detect()
         self.stamp, self.wall_key, self.wall = 0, None, QImage(8, 8, QImage.Format_RGB32)
-        self.panel = self.dock = self.music = self.weather = self.vitals = None
+        self.panel = self.dock = self.music = self.weather = self.vitals = self.earth = None
+        self.games = set()
         self.held, self.bare = None, 0
         self.gaming = False           # a full-screen window is in front, so nothing here needs to work
         self.load()
@@ -722,8 +762,9 @@ class Shell:
         self.music = self._have(self.music, o["media"], Music)
         self.weather = self._have(self.weather, o["weather"], Weather)
         self.vitals = self._have(self.vitals, o["vitals"], Vitals)
+        self.earth = self._have(self.earth, o["earth"], Earth)
         y = 62
-        for card, there in ((self.weather, bool(o["city"])), (self.vitals, True), (self.music, True)):
+        for card, there in ((self.weather, bool(o["city"])), (self.vitals, True), (self.earth, bool(self.earth and self.earth.isVisible())), (self.music, True)):
             if card:
                 card.place([self.geo.width() - card.width() - 12, y])
                 y += card.height() - 16 if there else 0
@@ -734,7 +775,7 @@ class Shell:
                 self.weather.data = None
                 self.weather.ask()
         self.sync()
-        for v in (self.panel, self.dock, self.music, self.weather, self.vitals):
+        for v in (self.panel, self.dock, self.music, self.weather, self.vitals, self.earth):
             if v:
                 v.update()
 
@@ -756,9 +797,27 @@ class Shell:
             if gaming and self.music:
                 self.music.spin.stop()
         self.hold(everything)
+        self.fill_screen(everything)
         if self.dock:
             self.dock.sync([w for w in everything if w["type"].endswith(("NORMAL", "DIALOG")) and not w["skip"]])
         self.sync_panel(everything)
+
+    def fill_screen(self, everything):
+        """Full screen for a Roblox window that just appeared, whichever program opened it."""
+        now = {w["id"] for w in everything if roblox.is_game(w)}
+        if now - self.games and Settings()["roblox_fullscreen"]:
+            later(self.app, roblox.fullscreen_when_open, lambda *_: None)
+        self.games = now
+
+    def renew(self):
+        """Fetch a newer version and go on as it, so nothing has to be downloaded by hand. Never during a game."""
+        def done(v, err):
+            if update.installed() and not self.gaming:
+                log.info("the glass shell goes on as %s", update.have())
+                self.x.close()
+                update.hand_over(["--shell"])
+        if Settings()["auto_update"] and not self.gaming:
+            later(self.app, update.auto, done)
 
     def hold(self, everything):
         """With two monitors, a full-screen game would drop behind the panel whenever something on the other one is clicked. Keep it in front."""
@@ -842,5 +901,8 @@ def main():
     if shell.opt["panel"] and not shell.split:
         panel.split()
         QTimer.singleShot(1500, shell.reload)
+    QTimer.singleShot(60_000, shell.renew)
+    again = QTimer(interval=3 * 3600 * 1000, timeout=shell.renew)
+    again.start()
     log.info("glass shell started")
     return app.exec()

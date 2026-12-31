@@ -1,11 +1,11 @@
 {
   "name": "Balanced",
   "name_ar": "متوازن",
-  "note": "Good textures, light smoothing and grass only close by.",
+  "note": "Sharp textures, smooth edges and grass only close by.",
   "flags": {
     "DFFlagTextureQualityOverrideEnabled": true,
-    "DFIntTextureQualityOverride": 2,
-    "FIntDebugForceMSAASamples": 2,
+    "DFIntTextureQualityOverride": 3,
+    "FIntDebugForceMSAASamples": 4,
     "FIntFRMMaxGrassDistance": 100,
     "FIntFRMMinGrassDistance": 0,
     "DFIntCSGLevelOfDetailSwitchingDistance": 250,

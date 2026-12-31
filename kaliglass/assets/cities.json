@@ -1,0 +1,298 @@
+[
+{
+"city": "Buenos Aires",
+"country": "AR",
+"at": [
+-34.61,
+-58.38
+]
+},
+{
+"city": "Sydney",
+"country": "AU",
+"at": [
+-33.87,
+151.21
+]
+},
+{
+"city": "São Paulo",
+"country": "BR",
+"at": [
+-23.55,
+-46.63
+]
+},
+{
+"city": "Zürich",
+"country": "CH",
+"at": [
+47.37,
+8.55
+]
+},
+{
+"city": "Santiago",
+"country": "CL",
+"at": [
+-33.43,
+-70.57
+]
+},
+{
+"city": "Frankfurt am Main",
+"country": "DE",
+"at": [
+50.12,
+8.68
+]
+},
+{
+"city": "Paris",
+"country": "FR",
+"at": [
+48.85,
+2.35
+]
+},
+{
+"city": "London",
+"country": "GB",
+"at": [
+51.51,
+-0.08
+]
+},
+{
+"city": "Athens",
+"country": "GR",
+"at": [
+37.98,
+23.73
+]
+},
+{
+"city": "Jakarta",
+"country": "ID",
+"at": [
+-6.21,
+106.85
+]
+},
+{
+"city": "Dublin",
+"country": "IE",
+"at": [
+53.33,
+-6.25
+]
+},
+{
+"city": "Tel Aviv",
+"country": "IL",
+"at": [
+32.08,
+34.78
+]
+},
+{
+"city": "Mumbai",
+"country": "IN",
+"at": [
+19.07,
+72.88
+]
+},
+{
+"city": "Milan",
+"country": "IT",
+"at": [
+45.46,
+9.19
+]
+},
+{
+"city": "Osaka",
+"country": "JP",
+"at": [
+34.69,
+135.5
+]
+},
+{
+"city": "Tokyo",
+"country": "JP",
+"at": [
+35.69,
+139.69
+]
+},
+{
+"city": "Santiago de Querétaro",
+"country": "MX",
+"at": [
+20.59,
+-100.39
+]
+},
+{
+"city": "Kuala Lumpur",
+"country": "MY",
+"at": [
+3.14,
+101.69
+]
+},
+{
+"city": "Amsterdam",
+"country": "NL",
+"at": [
+52.37,
+4.89
+]
+},
+{
+"city": "Lima",
+"country": "PE",
+"at": [
+-12.04,
+-77.03
+]
+},
+{
+"city": "Manila",
+"country": "PH",
+"at": [
+14.6,
+120.98
+]
+},
+{
+"city": "Warsaw",
+"country": "PL",
+"at": [
+52.23,
+21.01
+]
+},
+{
+"city": "Doha",
+"country": "QA",
+"at": [
+25.29,
+51.53
+]
+},
+{
+"city": "Singapore",
+"country": "SG",
+"at": [
+1.29,
+103.85
+]
+},
+{
+"city": "Istanbul",
+"country": "TR",
+"at": [
+41.01,
+28.95
+]
+},
+{
+"city": "Ashburn",
+"country": "US",
+"at": [
+39.04,
+-77.49
+]
+},
+{
+"city": "Atlanta",
+"country": "US",
+"at": [
+33.75,
+-84.39
+]
+},
+{
+"city": "Boardman",
+"country": "US",
+"at": [
+45.84,
+-119.7
+]
+},
+{
+"city": "Chicago",
+"country": "US",
+"at": [
+41.85,
+-87.65
+]
+},
+{
+"city": "Columbus",
+"country": "US",
+"at": [
+39.96,
+-83.0
+]
+},
+{
+"city": "Dallas",
+"country": "US",
+"at": [
+32.78,
+-96.81
+]
+},
+{
+"city": "Los Angeles",
+"country": "US",
+"at": [
+34.05,
+-118.24
+]
+},
+{
+"city": "Miami",
+"country": "US",
+"at": [
+25.77,
+-80.19
+]
+},
+{
+"city": "New York City",
+"country": "US",
+"at": [
+40.71,
+-74.01
+]
+},
+{
+"city": "San Jose",
+"country": "US",
+"at": [
+37.34,
+-121.9
+]
+},
+{
+"city": "Seattle",
+"country": "US",
+"at": [
+47.61,
+-122.33
+]
+},
+{
+"city": "Cape Town",
+"country": "ZA",
+"at": [
+-33.93,
+18.42
+]
+}
+]

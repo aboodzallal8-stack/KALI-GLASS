@@ -34,7 +34,7 @@ class X:
                 ("XConnectionNumber", c_int, [c_void_p]), ("XPending", c_int, [c_void_p]), ("XNextEvent", c_int, [c_void_p, c_void_p]),
                 ("XGetGeometry", c_int, [c_void_p, c_ulong, POINTER(c_ulong)] + [POINTER(c_int)] * 2 + [POINTER(c_uint)] * 4),
                 ("XTranslateCoordinates", c_int, [c_void_p, c_ulong, c_ulong, c_int, c_int, POINTER(c_int), POINTER(c_int), POINTER(c_ulong)]),
-                ("XGetSelectionOwner", c_ulong, [c_void_p, c_ulong]), ("XCloseDisplay", c_int, [c_void_p])):
+                ("XGetSelectionOwner", c_ulong, [c_void_p, c_ulong]), ("XKeysymToKeycode", c_ubyte, [c_void_p, c_ulong]), ("XQueryKeymap", c_int, [c_void_p, c_void_p]), ("XCloseDisplay", c_int, [c_void_p])):
             f = getattr(x, name)
             f.restype, f.argtypes = res, args
         x.XSetErrorHandler.argtypes = [_HANDLER]
@@ -89,6 +89,12 @@ class X:
                         "pid": (self.prop(w, "_NET_WM_PID") or [0])[0], "active": w == active, "hidden": "_NET_WM_STATE_HIDDEN" in state,
                         "skip": "_NET_WM_STATE_SKIP_TASKBAR" in state, "fullscreen": "_NET_WM_STATE_FULLSCREEN" in state})
         return out
+
+    def pressed(self, keysym):
+        """True while this key is held down."""
+        held, k = create_string_buffer(32), self.x.XKeysymToKeycode(self.d, keysym)
+        self.x.XQueryKeymap(self.d, held)
+        return bool(k and held.raw[k >> 3] >> (k & 7) & 1)
 
     # --- acting -------------------------------------------------------------
     def _tell(self, win, kind, *data):

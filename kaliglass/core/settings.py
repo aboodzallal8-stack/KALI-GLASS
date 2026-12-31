@@ -30,6 +30,8 @@ DEFAULTS = {
     "pointer_color": "#5cc8f5",
     "finder_ping": 0,          # 0 = learn it
     "finder_few": False,
+    "finder_watch": "ask",     # while playing: ask, move or off
+    "flags_on": None,          # the flags applied last, put back at every start
 }
 
 

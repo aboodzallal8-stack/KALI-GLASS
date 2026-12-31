@@ -14,7 +14,7 @@ from .desktop import compositor_running, session_type
 from .util import config_dir, config_home, data_dir, log, write_atomic, write_json
 
 T = lambda s: s
-DEFAULTS = {"panel": True, "dock": True, "media": True, "weather": True, "vitals": True, "lyrics": True, "city": "", "lat": 0.0, "lon": 0.0, "tint": 14, "frost": 1}
+DEFAULTS = {"panel": True, "dock": True, "media": True, "weather": True, "vitals": True, "earth": True, "lyrics": True, "city": "", "lat": 0.0, "lon": 0.0, "tint": 14, "frost": 1}
 
 
 def options_file():

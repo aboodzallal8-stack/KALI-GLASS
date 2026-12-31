@@ -1,4 +1,5 @@
 """Real screen modes from the driver (xrandr on X11), applied for good through XFCE's own display settings."""
+import json
 import math
 import re
 import subprocess
@@ -7,7 +8,7 @@ import time
 import psutil
 
 from .desktop import session_type
-from .util import log, run
+from .util import config_dir, config_home, log, run, write_atomic, write_json
 
 T = lambda s: s
 
@@ -64,8 +65,67 @@ def screens():
     return found, "" if found else T("No connected screen was reported.")
 
 
-def apply(name, mode):
-    return run("xrandr", "--output", name, "--mode", mode[3], "--rate", f"{mode[2]:.2f}", timeout=20)
+def fake_size(s):
+    """(w, h) of the desktop when the graphics card stretches it onto a bigger or smaller picture, else None."""
+    return s["rect"][:2] if s["rect"] and s["current"] and s["rect"][:2] not in (s["current"][:2], s["current"][1::-1]) else None
+
+
+def apply(name, mode, size=None, screens_=None):
+    """Turn a mode on. With `size` the monitor keeps running `mode` while the desktop and every game see `size`: the card stretches it, as Windows does."""
+    now = next((s for s in screens_ or screens()[0] if s["name"] == name), None)
+    cmd = ["xrandr", "--output", name, "--mode", mode[3], "--rate", f"{mode[2]:.2f}"]
+    if size and tuple(size) != mode[:2]:
+        cmd += ["--scale-from", f"{size[0]}x{size[1]}"]
+    elif now and fake_size(now):
+        cmd += ["--scale", "1x1"]
+    if now and now["rect"]:                  # screens to the right or below move along, so no gap opens between them
+        (w, h, x, y), (nw, nh) = now["rect"], size or mode[:2]
+        for o in screens_ or screens()[0]:
+            if o["name"] != name and o["rect"]:
+                ox, oy = o["rect"][2:]
+                nx, ny = ox + nw - w if ox >= x + w else ox, oy + nh - h if oy >= y + h else oy
+                if (nx, ny) != (ox, oy):
+                    cmd += ["--output", o["name"], "--pos", f"{nx}x{ny}"]
+    ok, why = run(*cmd, timeout=20)
+    if not ok and size:                      # a driver that cannot stretch leaves the screen off
+        run("xrandr", "--output", name, "--mode", mode[3], "--rate", f"{mode[2]:.2f}", timeout=20)
+    return ok, why
+
+
+SIZES = ((3840, 2160), (2560, 1440), (1920, 1080), (1760, 990), (1680, 1050), (1600, 900), (1440, 1080), (1366, 768), (1280, 1024), (1280, 960), (1280, 720), (1024, 768))
+
+
+def _kept():
+    return config_dir() / "screen.json"
+
+
+def _login():
+    return config_home() / "autostart/kali-glass-screen.desktop"
+
+
+def keep_fake(name, mode, size):
+    """Bring the stretched size back at every login; XFCE itself cannot store it."""
+    from .shellctl import command
+    write_json(_kept(), {"name": name, "mode": list(mode), "size": list(size)})
+    exe = " ".join(f'"{a}"' for a in command("--screen"))
+    write_atomic(_login(), f"[Desktop Entry]\nType=Application\nName=KALI GLASS screen size\nExec={exe}\nOnlyShowIn=XFCE;\n")
+
+
+def forget_fake():
+    _kept().unlink(missing_ok=True)
+    _login().unlink(missing_ok=True)
+
+
+def bring_back():
+    """At login, once XFCE has set the screens up: the size chosen earlier, if that monitor and mode are still there."""
+    try:
+        d = json.loads(_kept().read_text("utf-8"))
+        time.sleep(4)
+        found = screens()[0]
+        mode = next(m for s in found if s["name"] == d["name"] for m in s["modes"] if m[:2] == tuple(d["mode"][:2]) and abs(m[2] - d["mode"][2]) < .1)
+        return apply(d["name"], mode, tuple(d["size"]), found)
+    except (OSError, ValueError, KeyError, TypeError, StopIteration) as e:
+        return False, f"no size to bring back: {e!r}"
 
 
 def painter_running():

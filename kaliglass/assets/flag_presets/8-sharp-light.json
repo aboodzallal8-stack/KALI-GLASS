@@ -1,0 +1,14 @@
+{
+  "name": "Sharp but light",
+  "name_ar": "حاد وخفيف",
+  "note": "Full textures and smooth edges with a short view and flat lighting.",
+  "flags": {
+    "DFFlagTextureQualityOverrideEnabled": true,
+    "DFIntTextureQualityOverride": 3,
+    "FIntFRMMaxGrassDistance": 0,
+    "FIntFRMMinGrassDistance": 0,
+    "DFIntDebugFRMQualityLevelOverride": 5,
+    "FIntDebugForceMSAASamples": 4,
+    "DFFlagDebugPauseVoxelizer": true
+  }
+}

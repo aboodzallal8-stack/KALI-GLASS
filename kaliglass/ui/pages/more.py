@@ -1,7 +1,7 @@
 """Glass shell, screen modes and cleaning."""
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import QCheckBox, QDialog, QGridLayout, QLabel, QLineEdit, QVBoxLayout
+from PySide6.QtWidgets import QCheckBox, QDialog, QGridLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
 from ...core import clean, display, live, login, roblox, shellctl
 from ...core.perf import human
@@ -39,7 +39,8 @@ class ShellPage(Page):
                                ("media", "Music card", "Shows what is playing in your browser or music app."),
                                ("lyrics", "Words of the song", "Shows the words in time with the music. The song's name goes to lrclib.net, a free library, to find them."),
                                ("weather", "Clock and weather card", "Appears once you save your city below. Drag the cards anywhere you like."),
-                               ("vitals", "Computer card", "Processor, graphics card and memory, with their heat.")):
+                               ("vitals", "Computer card", "Processor, graphics card and memory, with their heat."),
+                               ("earth", "Earth card", "The Earth with the Roblox server you are on, or the nearest one, and your ping to it.")):
             self.parts[k] = w = Toggle(self.o[k])
             w.clicked.connect(lambda on, k=k: self.part(k, on))
             parts.add(line(t(name), w, t(about)))
@@ -191,8 +192,8 @@ class DisplayPage(Page):
             self.list.addWidget(self.card(s))
 
     def card(self, s):
-        g, cur = Glass(gap=12), s["current"]
-        now = t("Running now: {} at {} Hz", f"{cur[0]} × {cur[1]}", f"{cur[2]:.2f}") if cur else t("This screen is off")
+        g, cur, fake = Glass(gap=12), s["current"], display.fake_size(s)
+        now = t("Running now: {} at {} Hz", f"{(fake or cur)[0]} × {(fake or cur)[1]}", f"{cur[2]:.2f}") if cur else t("This screen is off")
         top = max(m[2] for m in s["modes"])
         title = f"{s['monitor']}  \u200e({s['name']})" if s["monitor"] else s["name"]
         g.add(label(title + ("  " + t("(main screen)") if s["primary"] else ""), "head"), State("yes" if cur else "warn", now),
@@ -211,6 +212,12 @@ class DisplayPage(Page):
         rates()
         ap = button(t("Apply"), lambda: self.apply(s, rate.currentData()), "check", "main")
         g.add(line(t("Resolution"), size), line(t("Refresh rate"), rate), row(None, ap))
+        full = max(s["modes"], key=lambda m: (m[2] > top - 5, m[0] * m[1], m[2]))         # the biggest picture at the highest rate
+        any_ = Combo([(z, f"\u200e{z[0]} × {z[1]}") for z in display.SIZES if z != full[:2]], fake or (1280, 960))
+        go = button(t("Use it"), lambda: self.apply(s, full, size=any_.currentData()), "check", "main")
+        both = QWidget()
+        both.setLayout(row(any_, go))
+        g.add(line(t("Any size at {} Hz", f"{full[2]:.0f}"), both, t("Your monitor keeps running {} at {} Hz, and the graphics card stretches the size you pick over it. Games see only your size. This is how Windows keeps 240 Hz at every resolution.", f"{full[0]} × {full[1]}", f"{full[2]:.0f}")))
         if self.nvidia:
             g.add(label(t("NVIDIA's driver runs only the rates in this list, because the monitor announces them itself. A rate that is not here cannot be forced."), "sub"))
             return g
@@ -225,21 +232,23 @@ class DisplayPage(Page):
         g.add(x)
         return g
 
-    def apply(self, s, mode, custom=False):
-        if not mode or mode == s["current"]:
+    def apply(self, s, mode, custom=False, size=None):
+        fake = display.fake_size(s)
+        if not mode or mode == s["current"] and size == fake:
             return self.ctx.toast(t("This mode is already running"), "info")
         painted = display.painter_running()
-        ok, why = display.apply(s["name"], mode)
+        ok, why = display.apply(s["name"], mode, size)
         if not ok:
             if custom:
                 display.drop_custom(s["name"], mode)
             return self.ctx.toast(t("The screen did not accept this mode: {}", why), "no")
         if self.keep():
+            display.keep_fake(s["name"], mode, size) if size else display.forget_fake()
             ok, why = display.remember(s["name"], mode, s["rect"], s["primary"]) if self.ctx.backend.id == "xfce" and not custom else (True, "")
-            self.ctx.toast(t("{} Hz is on", f"{mode[2]:.2f}") if ok else t("The mode is on, but XFCE did not save it: {}", why), "yes" if ok else "warn")
+            self.ctx.toast((f"\u200e{size[0]} × {size[1]}  " if size else "") + t("{} Hz is on", f"{mode[2]:.2f}") if ok else t("The mode is on, but XFCE did not save it: {}", why), "yes" if ok else "warn")
         else:
             if s["current"]:
-                display.apply(s["name"], s["current"])
+                display.apply(s["name"], s["current"], fake)
             if custom:
                 display.drop_custom(s["name"], mode)
             self.ctx.toast(t("The old mode is back"), "info")

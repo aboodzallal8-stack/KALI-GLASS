@@ -32,6 +32,7 @@ def main():
     ap.add_argument("--safe", action="store_true", help="use the version that was installed, not one fetched by the updater")
     ap.add_argument("--shell", action="store_true", help="run the glass panel, dock and desktop cards")
     ap.add_argument("--shell-off", action="store_true", help="stop the glass shell and put the XFCE panel back")
+    ap.add_argument("--screen", action="store_true", help="bring back the stretched screen size chosen in the app")
     ap.add_argument("--play", nargs="?", const="", metavar="LINK", help="open Roblox with your settings and look for a good server")
     a = ap.parse_args()
     if not os.environ.pop("KALIGLASS_COPY", None) and not a.safe:      # popped, so programs started from here do not inherit it
@@ -39,6 +40,13 @@ def main():
         update.hand_over(sys.argv[1:])         # does not come back when a newer copy exists
     if a.play is not None:
         return play(a.play)
+    if a.screen:
+        from .core import display
+        from .core.util import log, setup_logging
+        setup_logging()
+        ok, why = display.bring_back()
+        ok or log.warning("screen size: %s", why)
+        return 0 if ok else 1
     if a.shell_off:
         from .core import shellctl
         shellctl.set_autostart(False)
@@ -115,7 +123,7 @@ def main():
             ctx.toast(t("Roblox now opens through KALI GLASS, which finds the best server on every map. Turn it off under Roblox, Best server."))
     later(ctx, catch_up, caught_up)
     if ctx.settings["auto_update"]:
-        QTimer.singleShot(4000, lambda: ctx.update_now(quiet=True))
+        QTimer.singleShot(1500, lambda: ctx.update_now(quiet=True, now=True))
         again = QTimer(interval=6 * 3600 * 1000, timeout=lambda: ctx.update_now(quiet=True))
         again.start()
     log.info("KALI GLASS %s started", __version__)

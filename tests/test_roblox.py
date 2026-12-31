@@ -2,13 +2,14 @@
 import os
 import subprocess
 import time
+import urllib.parse
 import zipfile
 
 import pytest
 
 from PySide6.QtGui import QImage
 
-from kaliglass.core import display, effects, fastflags as ff, live, login, looks, roblox, servers, themes
+from kaliglass.core import display, effects, fastflags as ff, live, login, looks, regions, roblox, servers, themes
 from kaliglass.core.settings import Settings
 
 A, B, C, D = (f"{c * 8}-0000-4000-8000-000000000000" for c in "abcd")
@@ -59,6 +60,7 @@ i=0; while [ $i -lt 300 ]; do sleep .1; i=$((i+1)); done
     monkeypatch.setenv("PATH", f"{bin_}:{os.environ['PATH']}")
     monkeypatch.setattr(servers, "say", lambda s: said.append(s))
     monkeypatch.setattr(servers, "guess", lambda ip: None)
+    monkeypatch.setattr(regions, "offers", lambda place, few=False: [])                  # the cities cannot be asked
     monkeypatch.setattr(servers, "game", lambda place: {"id": place // 10, "name": f"Game {place}", "root": place})
     monkeypatch.setattr(servers.roblox, "full_power", lambda: None)
     monkeypatch.setattr(servers.perf, "power", lambda: (None, [], ""))
@@ -126,7 +128,7 @@ def test_every_new_map_is_searched_but_not_moves_inside_a_game(sober, monkeypatc
     seen_, alive = [], [True]
     moves = [(A, 100, "1.1.1.1"), (B, 101, "1.1.1.1"), (C, 200, "1.1.1.1"), None]          # same game, then another one
     monkeypatch.setattr(sober, "launch", lambda url: setattr(sober, "log", servers.Log(0)))
-    monkeypatch.setattr(sober, "wait_join", lambda known=(), seconds=0: moves.pop(0))
+    monkeypatch.setattr(sober, "wait_join", lambda known=(), seconds=0, meanwhile=None: moves.pop(0))
     monkeypatch.setattr(sober.sober, "running", lambda: False)
     monkeypatch.setattr(sober, "find", lambda j: seen_.append(j[0]) or j)
     sober.play("")
@@ -280,3 +282,140 @@ def test_old_blur_settings_are_renewed(home):
     assert not effects.refresh(Be, {})                   # never used: nothing is created
     effects.write_atomic(effects.config_file(), 'blur-background-exclude = [ "window_type = \'desktop\'" ];')
     assert effects.refresh(Be, {}) and "window_type = 'dock'" in effects.config_file().read_text() and "!focused" in effects.config_file().read_text() and not effects.refresh(Be, {})
+
+
+# ---------------------------------------------------------------- cities, before joining
+RIYADH = (24.7, 46.7)
+
+
+def globe_world(monkeypatch, pings, listed, region=()):
+    """The web as it answered on 2026-12-31, with other names in it."""
+    import math
+    monkeypatch.setattr(servers, "where", lambda ip="": (*(math.radians(v) for v in RIYADH), "Riyadh"))
+    monkeypatch.setattr(servers, "ping", lambda ip: pings.get(ip))
+    regions.cities.cache_clear()
+    sites = {A: ("Frankfurt am Main", "128.116.44.33"), B: ("Mumbai", "128.116.50.33"), C: ("Doha", "128.116.60.33"), D: ("Singapore", "128.116.70.33")}
+    entry = lambda i: {"server_id": i, "city": sites[i][0], "country": "x", "ip_address": sites[i][1], "datacenter_id": 1}
+
+    def get(url):
+        if "datacenters/list" in url:
+            raise OSError("down")                          # the shipped list steps in
+        if "/servers/Public" in url:
+            return {"data": [{"id": i, "playing": n, "maxPlayers": 12, "fps": 60, "ping": 9} for i, n in listed.items()]}
+        if "servers/details" in url:
+            return {"status": "success", "servers": [entry(i) for i in url.split("server_ids=")[1].split(",")]}
+        if "servers/region" in url:
+            return {"status": "success", "disabled": False, "servers": [entry(i) for i in region if sites[i][0].lower() in urllib.parse.unquote(url)]}
+        raise OSError(url)
+    monkeypatch.setattr(servers, "_get", get)
+
+
+def test_nearest_server_is_known_before_joining(home, monkeypatch):
+    globe_world(monkeypatch, {"128.116.44.33": 95, "128.116.50.33": 60}, {A: 3, B: 11, D: 2})
+    got = regions.offers(1)
+    assert [(s["city"], s["ms"], s["measured"]) for s in got][:2] == [("Mumbai", 60, True), ("Frankfurt am Main", 95, True)] and got[2]["city"] == "Singapore" and not got[2]["measured"]
+    rows, me = regions.table()
+    assert rows[0]["city"] == "Doha" and {r["city"]: r["ms"] for r in rows}["Mumbai"] == 60 and round(me[0], 1) == 24.7
+    globe_world(monkeypatch, {"128.116.60.33": 14}, {A: 3, B: 11}, region=(C,))                  # a rare near city, not in Roblox's short list
+    assert regions.offers(1)[0]["id"] == C and regions.offers(1)[0]["playing"] is None
+    monkeypatch.setattr(servers, "_get", lambda url: (_ for _ in ()).throw(OSError("offline")))
+    regions.cities.cache_clear()
+    assert regions.offers(1) == []
+
+
+def test_addresses_from_outside_are_checked(monkeypatch):
+    monkeypatch.setattr(servers, "_get", lambda url: {"servers": [{"server_id": A, "city": "X", "ip_address": "-f 1.1.1.1"}, {"server_id": B, "city": "X", "ip_address": "1.2.3.4"}]})
+    assert [s["server_id"] for s in regions._spots("x")] == [B]
+
+
+def rows(*what):
+    return [{"id": i, "city": c, "ms": ms, "measured": True, "playing": 1, "maxPlayers": 9} for i, c, ms in what]
+
+
+def test_the_link_opens_on_the_best_server_and_a_near_first_one_is_left_for_a_nearer(sober, monkeypatch):
+    monkeypatch.setattr(regions, "offers", lambda place, few=False: rows((C, "Doha", 20), (B, "Mumbai", 60)))
+    assert sober.ahead(PLAY.format("RequestGame", "")).endswith(f"placeId=142823291&gameInstanceId={C}")
+    world(monkeypatch, {"a": 80, "c": 21})
+    assert sober.find(first(sober))[0] == C and len(sober.links()) == 1
+    assert sober.pick(142823291, 30, {}, 0) is None                          # 10 ms are not worth a new start
+
+
+def test_a_website_link_goes_straight_to_the_best_server(sober, monkeypatch):
+    import threading
+    monkeypatch.setattr(regions, "offers", lambda place, few=False: rows((C, "Doha", 20)))
+    monkeypatch.setattr(servers, "where", lambda ip="": (.4, .9, "Doha"))
+    world(monkeypatch, {"c": 21})
+    th = threading.Thread(target=sober.play, args=(PLAY.format("RequestGame", ""),))
+    th.start()
+    end = time.time() + 15
+    while not servers.playing() and time.time() < end:
+        time.sleep(.2)
+    assert servers.playing()["city"] == "Doha" and servers.playing()["ms"] == 21 and len(sober.links()) == 1 and sober.links()[0].endswith(C)
+    subprocess.run(["flatpak", "kill", "org.vinegarhq.Sober"])
+    th.join(10)
+    assert not th.is_alive() and servers.playing() is None
+
+
+def test_a_better_server_while_playing(sober, monkeypatch):
+    monkeypatch.setattr(regions, "offers", lambda place, few=False: rows((C, "Doha", 20)))
+    monkeypatch.setattr(sober, "note_playing", lambda *a: None)
+    world(monkeypatch, {"a": 90})
+    j, asked = first(sober), []
+    monkeypatch.setattr(servers, "ask", lambda *a: asked.append(a) or False)
+    assert not sober.better(j, True) and asked and not sober.better(j, True) and len(asked) == 1            # once per ten minutes
+    sober.next, sober.s["finder_watch"] = 0, "move"
+    assert not sober.better(j, False)                                      # a friend's or a private server
+    sober.next = 0
+    assert sober.better(j, True) and sober.wait_join({A}, 10)[0] == C
+
+
+def test_flags_are_written_again(home):
+    f = ff.SoberTarget().path
+    f.parent.mkdir(parents=True)
+    f.write_text('{"fflags": {"FFlagOther": true}}')
+    servers.keep_flags({"FFlagDebugSkyGray": True})
+    assert ff.SoberTarget().read() == {"FFlagOther": True, "FFlagDebugSkyGray": True}
+    servers.keep_flags(None)
+
+
+# ---------------------------------------------------------------- any size at the full rate
+def test_stretched_size(home, tmp_path, monkeypatch):
+    (tmp_path / "xrandr").write_text(f"""#!/bin/sh
+echo "$@" >> {tmp_path}/calls
+case "$*" in *scale-from*) [ ! -e {tmp_path}/refuse ]; exit;; --prop) cat {tmp_path}/now;; esac
+""")
+    (tmp_path / "xrandr").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+    monkeypatch.setattr(display, "session_type", lambda: "x11")
+    monkeypatch.setattr(display.time, "sleep", lambda s: None)
+    two = "DP-4 connected primary {}+0+0\n   1920x1080 240.00*+ 60.00\nHDMI-0 connected 1920x1080+{}+0\n   1920x1080 60.00*+\n"
+    (tmp_path / "now").write_text(two.format("1920x1080", 1920))
+    mode = (1920, 1080, 240.0, "1920x1080")
+    assert display.apply("DP-4", mode, (1280, 960))[0]
+    call = (tmp_path / "calls").read_text().splitlines()[-1]
+    assert call == "--output DP-4 --mode 1920x1080 --rate 240.00 --scale-from 1280x960 --output HDMI-0 --pos 1280x0"
+    (tmp_path / "now").write_text(two.format("1280x960", 1280))
+    assert display.fake_size(display.screens()[0][0]) == (1280, 960) and display.fake_size(display.screens()[0][1]) is None
+    display.keep_fake("DP-4", mode, (1280, 960))
+    assert display.bring_back()[0] and "--screen" in display._login().read_text()
+    assert display.apply("DP-4", mode)[0] and (tmp_path / "calls").read_text().splitlines()[-1].endswith("--scale 1x1 --output HDMI-0 --pos 1920x0")
+    display.forget_fake()
+    assert not display._login().exists() and not display.bring_back()[0]
+    (tmp_path / "refuse").touch()
+    assert not display.apply("DP-4", mode, (1024, 768))[0]
+    assert (tmp_path / "calls").read_text().splitlines()[-1] == "--output DP-4 --mode 1920x1080 --rate 240.00"         # never left dark
+
+
+def test_the_earth_is_closed_from_every_side(app):
+    """Known land and sea from views that have land right behind the Earth."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QPainter
+    from kaliglass.ui import globe
+    for (lat, lon), green in (((0, -170), False), ((0, 20), True), ((-60, 20), False), ((55, 90), True), ((-25, 134), True), ((30, -40), False), ((-85, 60), True)):
+        img = QImage(200, 200, QImage.Format_RGB32)
+        img.fill(0)
+        p = QPainter(img)
+        globe.paint(p, QRectF(0, 0, 200, 200), lat, lon)
+        p.end()
+        c = img.pixelColor(100, 100)
+        assert (c.green() > c.blue()) == green, (lat, lon, c.name())

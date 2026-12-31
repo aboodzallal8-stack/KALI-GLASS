@@ -1,0 +1,18 @@
+{
+  "name": "Fighting and shooting",
+  "name_ar": "قتال وتصويب",
+  "note": "Players stand out: no grass, a plain sky, smooth edges and models that keep their shape far away.",
+  "flags": {
+    "DFFlagTextureQualityOverrideEnabled": true,
+    "DFIntTextureQualityOverride": 3,
+    "FIntFRMMaxGrassDistance": 0,
+    "FIntFRMMinGrassDistance": 0,
+    "DFIntCSGLevelOfDetailSwitchingDistance": 1000,
+    "DFIntCSGLevelOfDetailSwitchingDistanceL12": 1000,
+    "DFIntCSGLevelOfDetailSwitchingDistanceL23": 1000,
+    "DFIntCSGLevelOfDetailSwitchingDistanceL34": 1000,
+    "FFlagDebugSkyGray": true,
+    "FIntDebugForceMSAASamples": 4,
+    "DFIntDebugFRMQualityLevelOverride": 10
+  }
+}

@@ -183,16 +183,16 @@ def test_catalog_and_presets_are_clean(home):
     names = [f["name"] for f in ff.catalog()["flags"]]
     assert len(names) == len(set(names)) == 18 and all(ff.FLAG_NAME.fullmatch(n) for n in names)
     ps = ff.presets()
-    assert len(ps) == 5
+    assert len(ps) == 9
     for p in ps:
         assert ff.check(p["flags"]) == [], p["name"]
 
 
 def test_user_presets_roundtrip(home):
     a, b = ff.save_preset("My set", {"FFlagDebugSkyGray": True}), ff.save_preset("My set", {})
-    assert a != b and len(ff.presets()) == 7
+    assert a != b and len(ff.presets()) == 11
     ff.delete_preset(a)
-    assert len(ff.presets()) == 6
+    assert len(ff.presets()) == 10
     assert ff.parse_preset({"FFlagDebugSkyGray": True}, "x")["name"] == "x"
 
 

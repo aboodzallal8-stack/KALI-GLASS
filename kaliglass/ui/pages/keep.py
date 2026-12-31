@@ -134,7 +134,7 @@ class SettingsPage(Page):
         auto.clicked.connect(lambda on: s.put("auto_update", on))
         self.up_state = State("info", t("Version {}", __version__), wrap=True)
         self.up_b = button(t("Check now"), self.check_update, "refresh")
-        self.up_go = button(t("Restart into the new version"), self.ctx.restart, "check", "main")
+        self.up_go = button(t("Restart into the new version"), lambda: self.ctx.restart(), "check", "main")
         self.up_go.setVisible(bool(update.installed()))
         up.add(label(t("Updates"), "head"), line(t("Update by itself"), auto, t("Looks on GitHub when the app starts and every six hours. No password needed.")),
                self.up_state, row(self.up_b, self.up_go, None))
@@ -142,7 +142,7 @@ class SettingsPage(Page):
         self.body.addWidget(up)
         about = Glass()
         about.add(label(f"KALI GLASS {__version__}", "head"),
-                  label(t("Independent project, not affiliated with Kali Linux, Apple, Roblox or Sober. No telemetry. The app goes online for updates, the weather of a city you save, and Roblox's flag list when you ask for it."), "sub"),
+                  label(t("Independent project, not affiliated with Kali Linux, Apple, Roblox or Sober. No telemetry. The app goes online for updates, the weather of a city you save, song words (lrclib.net), Roblox's own lists, and the server finder: rovalra.com tells the city of a server and ipinfo.io your rough place."), "sub"),
                   row(button(t("Open the log"), lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(log_file()))), "folder"), None))
         self.body.addWidget(about)
         self.body.addStretch(1)

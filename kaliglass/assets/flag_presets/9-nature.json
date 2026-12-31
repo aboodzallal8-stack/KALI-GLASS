@@ -1,0 +1,17 @@
+{
+  "name": "Nature",
+  "name_ar": "طبيعة",
+  "note": "Grass far into the distance and everything at its best, for looking around.",
+  "flags": {
+    "DFFlagTextureQualityOverrideEnabled": true,
+    "DFIntTextureQualityOverride": 3,
+    "DFIntCSGLevelOfDetailSwitchingDistance": 1000,
+    "DFIntCSGLevelOfDetailSwitchingDistanceL12": 1000,
+    "DFIntCSGLevelOfDetailSwitchingDistanceL23": 1000,
+    "DFIntCSGLevelOfDetailSwitchingDistanceL34": 1000,
+    "DFIntDebugFRMQualityLevelOverride": 21,
+    "FIntDebugForceMSAASamples": 4,
+    "FIntFRMMaxGrassDistance": 1000,
+    "FIntFRMMinGrassDistance": 300
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "name": "Far view",
+  "name_ar": "رؤية بعيدة",
+  "note": "Sees as far as Roblox can draw, with light shadows. For open worlds, cars and planes.",
+  "flags": {
+    "DFFlagTextureQualityOverrideEnabled": true,
+    "DFIntTextureQualityOverride": 3,
+    "FIntFRMMaxGrassDistance": 0,
+    "FIntFRMMinGrassDistance": 0,
+    "DFIntCSGLevelOfDetailSwitchingDistance": 1000,
+    "DFIntCSGLevelOfDetailSwitchingDistanceL12": 1000,
+    "DFIntCSGLevelOfDetailSwitchingDistanceL23": 1000,
+    "DFIntCSGLevelOfDetailSwitchingDistanceL34": 1000,
+    "DFIntDebugFRMQualityLevelOverride": 21,
+    "FIntDebugForceMSAASamples": 2,
+    "DFFlagDebugPauseVoxelizer": true
+  }
+}

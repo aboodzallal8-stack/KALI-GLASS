@@ -1,5 +1,6 @@
 """Main window, navigation, search, and the context every page talks to."""
 import os
+import time
 
 from PySide6.QtCore import Property, QEasingCurve, QObject, QPoint, QPropertyAnimation, QRect, QRectF, QStringListModel, Qt, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QLinearGradient, QPainter, QPen, QShortcut
@@ -154,20 +155,25 @@ class Context(QObject):
         if self.attempt(lambda: backup.create(self.backend, note or "Manual backup"), t("Backup made")):
             self.backupsChanged.emit()
 
-    def update_now(self, quiet=False):
-        """Fetch a newer version if there is one. It is used from the next start."""
+    def update_now(self, quiet=False, now=False):
+        """Fetch a newer version if there is one. Right after opening the app goes on as that version by itself; later it waits for the next start."""
+        began = time.time()
+
         def done(v, err):
             self.updateChecked.emit(v or "", str(err) if err else "")
-            if v:
+            if v and now and time.time() - began < 40 and not QApplication.activeModalWidget():
+                self.toast(t("Updated to {}. Opening it.", v))
+                QTimer.singleShot(900, lambda: self.restart(self.window.key))
+            elif v:
                 self.toast(t("Version {} is ready. It opens the next time you start the app.", v))
             elif not quiet:
                 self.toast(t(str(err)) if err else t("You have the newest version"), "no" if err else "yes")
         later(self, update.auto, done)
 
-    def restart(self):
+    def restart(self, page="settings"):
         """Start again; the newest copy takes over by itself."""
         import subprocess
-        subprocess.Popen(shellctl.command("--page", "settings"), cwd=shellctl._root(), start_new_session=True,
+        subprocess.Popen(shellctl.command("--page", page), cwd=shellctl._root(), start_new_session=True,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         log.info("restarting")
         QApplication.quit()

@@ -1,10 +1,11 @@
 """Everything around running Roblox: full screen, frame rate, graphics card."""
+import fcntl
 import re
 import shutil
 import time
 
 from .fastflags import SOBER
-from .util import data_home, home, log, run, write_atomic
+from .util import data_dir, data_home, home, log, run, write_atomic
 
 T = lambda s: s
 NAMES = ("sober", "mocktail", "roblox")
@@ -12,8 +13,12 @@ PRIME = {"__NV_PRIME_RENDER_OFFLOAD": "1", "__GLX_VENDOR_LIBRARY_NAME": "nvidia"
 
 
 # --------------------------------------------------------------- full screen
+def is_game(w):
+    return any(n in c.lower() for c in w["cls"] for n in NAMES) and w["type"].endswith("NORMAL")
+
+
 def windows(x):
-    return [w for w in x.windows() if any(n in c.lower() for c in w["cls"] for n in NAMES) and w["type"].endswith("NORMAL")]
+    return [w for w in x.windows() if is_game(w)]
 
 
 def toggle_fullscreen():
@@ -32,28 +37,39 @@ def toggle_fullscreen():
         x.close()
 
 
+F11 = 0xffc8
+
+
 def fullscreen_when_open(seconds=150):
-    """Make each window Roblox opens full screen once. After that it is the player's: F11 works both ways and is not fought."""
+    """Keep each window Roblox opens full screen while it starts up: the game's engine can put it back into a window after the first
+    request. The moment F11 is pressed the choice is the player's and nothing is asked again."""
     from .x11 import X
-    x, end, since, asked = X(), time.time() + seconds, {}, {}
-    try:
-        while time.time() < end:
-            now = time.time()
-            for w in windows(x):
-                i = w["id"]
-                if i not in since:
-                    since[i], end = now, min(end, now + 45)      # the first window can be replaced by the game's own
-                if w["fullscreen"]:
-                    asked[i] = 9                                  # Sober remembers full screen by itself
-                elif now - since[i] > 1.5 and asked.get(i, 0) < 2 and now - since[i] < 12:
-                    asked[i] = asked.get(i, 0) + 1               # a window still starting up can miss the first request
-                    x.activate(i)
-                    x.fullscreen(i)
-                    time.sleep(.8)
-            time.sleep(.5)
-        return bool(asked)
-    finally:
-        x.close()
+    data_dir().mkdir(parents=True, exist_ok=True)
+    with open(data_dir() / "fullscreen.lock", "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return False                     # the glass shell or another start is at it already
+        x, end, since, asked, last = X(), time.time() + seconds, {}, {}, 0
+        try:
+            while time.time() < end:
+                time.sleep(.02)              # short enough to catch a key press
+                if since and x.pressed(F11):
+                    return True
+                if (now := time.time()) - last < .4:
+                    continue
+                last = now
+                for w in windows(x):
+                    i = w["id"]
+                    if i not in since:
+                        since[i], end = now, min(end, now + 45)
+                    if not w["fullscreen"] and now - since[i] > 1.5 and asked.get(i, (0, 0))[0] < 8 and now - asked.get(i, (0, 0))[1] > 1.2:
+                        asked[i] = asked.get(i, (0, 0))[0] + 1, now
+                        x.activate(i)
+                        x.fullscreen(i)
+            return bool(since)
+        finally:
+            x.close()
 
 
 # --------------------------------------------------------------- Roblox's own settings, the ones in the game's menu

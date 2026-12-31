@@ -1,12 +1,12 @@
 {
   "name": "Smooth",
   "name_ar": "سلس",
-  "note": "Lower load, but the game still looks like itself.",
+  "note": "Lower load, but textures stay sharp.",
   "flags": {
     "DFIntDebugFRMQualityLevelOverride": 7,
     "DFFlagTextureQualityOverrideEnabled": true,
-    "DFIntTextureQualityOverride": 1,
-    "FIntDebugForceMSAASamples": 1,
+    "DFIntTextureQualityOverride": 3,
+    "FIntDebugForceMSAASamples": 2,
     "FIntFRMMaxGrassDistance": 0,
     "FIntFRMMinGrassDistance": 0
   }

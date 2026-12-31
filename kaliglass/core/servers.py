@@ -1,8 +1,8 @@
 """Finds a good Roblox server and stays with the game while it runs.
 
-Roblox's public list says how full and healthy a server is, but not how far it is from you. So the finder lets Roblox place you
-first, measures your own ping to that server, and only when it is high tries others and keeps the best one it measured.
-A server that does not answer ping is judged by its distance. Only public lists and Sober's own log are read; no account data is touched.
+Before joining, `regions` tells the city of the servers that have room and the ping to each city, and the best one is joined straight away.
+A server Roblox chose is measured, and left only for one that is clearly nearer. When the cities cannot be asked, a few servers are tried
+in turn. A server that does not answer ping is judged by its distance. Only public lists and Sober's own log are read; no account data is touched.
 """
 import functools
 import json
@@ -17,13 +17,16 @@ import time
 import urllib.error
 import urllib.request
 
-from . import perf, roblox, shellctl
-from .fastflags import SoberTarget
+from .. import __version__
+from . import perf, regions, roblox, shellctl
+from .fastflags import MocktailTarget, SoberTarget
 from .util import data_dir, data_home, home, log, run, write_atomic, write_json
 
 T = lambda s: s
 JOB = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
 TRIES = 4
+GAIN = 15            # ms a server must be nearer before it is worth a new start
+AGAIN = 10 * 60      # seconds between looks for a better server while playing
 
 
 # --------------------------------------------------------------- links and the public list
@@ -49,7 +52,7 @@ def free_choice(url):
 
 
 def _get(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "KaliGlass/1.3", "Accept": "application/json"})
+    req = urllib.request.Request(url, headers={"User-Agent": f"KaliGlass/{__version__}", "Accept": "application/json"})
     with urllib.request.urlopen(req, timeout=8) as r:
         return json.loads(r.read(3_000_000))
 
@@ -123,20 +126,25 @@ def ping(ip):
 
 @functools.lru_cache(128)
 def where(ip=""):
-    """(latitude, longitude, city) of a server, or of this connection, from ipinfo.io."""
+    """(latitude, longitude, city) of a server, or of this connection."""
+    if ip:
+        try:        # keeps Roblox's own addresses by hand, so it is right more often
+            d = _get(f"{regions.API}geolocation?ip={ip}")["location"]
+            return math.radians(float(d["latitude"])), math.radians(float(d["longitude"])), str(d.get("city", ""))[:40]
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            log.info("place of %s: %s", ip, e)
     d = _get(f"https://ipinfo.io/{ip}/json" if ip else "https://ipinfo.io/json")
     lat, lon = (math.radians(float(v)) for v in d["loc"].split(","))
     return lat, lon, str(d.get("city", ""))[:40]
 
 
 def guess(ip):
-    """Ping judged by distance, for servers that do not answer: light in fibre, detours included."""
+    """Ping judged by distance, for servers that do not answer."""
     try:
-        (a, b, _), (c, d, _) = where(), where(ip)
+        me, there = ([math.degrees(v) for v in where(i)[:2]] for i in ("", ip))
     except (OSError, ValueError, KeyError, TypeError):
         return None
-    km = 12742 * math.asin(math.sqrt(math.sin((c - a) / 2) ** 2 + math.cos(a) * math.cos(c) * math.sin((d - b) / 2) ** 2))
-    return round(12 + km * .0155)
+    return regions.by_distance(regions.km(me, there))
 
 
 # --------------------------------------------------------------- games played lately
@@ -150,6 +158,19 @@ def lately():
         return [g for g in d if isinstance(g, dict) and {"root", "name", "time"} <= g.keys()]
     except (OSError, ValueError, TypeError):
         return []
+
+
+def _playing():
+    return data_dir() / "playing.json"
+
+
+def playing():
+    """{name, city, at, ms} of the server you are on now, for the globe. None when no game runs."""
+    try:
+        d = json.loads(_playing().read_text("utf-8"))
+        return d if time.time() - d["time"] < 2 * AGAIN and {"name", "city", "at", "ms"} <= d.keys() else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def played(place, ms):
@@ -197,10 +218,24 @@ class Log:
         return self.joined
 
 
+def ask(text, yes, seconds=25):
+    """A message with a button. True when the button was pressed."""
+    ok, out = run("notify-send", "-a", "KALI GLASS", "-i", "kali-glass", "-t", str(seconds * 1000), "-A", f"go={yes}", "KALI GLASS", text, timeout=seconds + 10)
+    return ok and out.strip() == "go"
+
+
 def say(text):
     if shutil.which("notify-send"):
         run("notify-send", "-a", "KALI GLASS", "-i", "kali-glass", "-t", "6000", "KALI GLASS", text)
     log.info("server finder: %s", text)
+
+
+def keep_flags(wanted):
+    """Your flags again, in case Sober or another tool took them out since you pressed apply. Flags others added stay."""
+    for tg in (SoberTarget(), MocktailTarget()) if wanted else ():
+        if not tg.problem() and not tg.running() and (now := tg.read()) != {**now, **wanted}:
+            log.info("putting the flags back into %s", tg.label)
+            tg.write({**now, **wanted})
 
 
 # --------------------------------------------------------------- the session
@@ -209,6 +244,7 @@ class Session:
 
     def __init__(self, settings, words=lambda s, *a: s.format(*a)):
         self.s, self.t, self.sober = settings, words, SoberTarget()
+        self.known, self.next = {}, 0            # {game: (time, servers with their city)}
 
     def launch(self, url):
         self.began = time.time()
@@ -217,8 +253,8 @@ class Session:
         if self.s["roblox_fullscreen"]:
             threading.Thread(target=roblox.fullscreen_when_open, daemon=True).start()
 
-    def wait_join(self, known=(), seconds=150):
-        """The next join that is not in `known`, or None when Roblox closed or took too long."""
+    def wait_join(self, known=(), seconds=150, meanwhile=lambda: False):
+        """The next join that is not in `known`, or None when Roblox closed or took too long. `meanwhile` is True when it started Roblox anew."""
         end, up, half = time.time() + seconds, False, None
         while time.time() < end:
             new = [j for j in self.log.look() if j[0] not in known]
@@ -229,6 +265,8 @@ class Session:
             up = up or alive
             if up and not alive or not up and time.time() > self.began + 45:
                 return None
+            if not new and meanwhile():
+                up = False
             time.sleep(3 if known and not new else .7)          # during a game there is no hurry
         return None
 
@@ -240,9 +278,47 @@ class Session:
         ms = guess(ip) if ip else None
         return ms, self.t("About {} ms, judged by distance", ms) if ms is not None else ""
 
+    def offers(self, place):
+        """Servers with their city, best first. The answer is kept for a minute."""
+        at, rows = self.known.get(place, (0, []))
+        if time.time() - at > 60:
+            try:
+                rows = regions.offers(place, self.s["finder_few"])
+            except Exception as e:                       # a stranger's service must never keep Roblox from opening
+                log.warning("server cities: %s", e)
+                rows = []
+            self.known[place] = time.time(), rows
+        return rows
+
+    def ahead(self, url):
+        """The same map on its best server, chosen before Roblox starts. The link comes back unchanged when nothing is known."""
+        try:
+            place = place_of(urllib.request.unquote(url))
+        except ValueError:
+            return url
+        rows = self.offers(place)
+        if not rows:
+            return url
+        best = rows[0]
+        say(self.t("Nearest server with room: {}, {} ms", best["city"], best["ms"]))
+        return link(place, best["id"])
+
+    def pick(self, place, ms, tried, want):
+        """The server to try next, or None when nothing better is known."""
+        rows = self.offers(place)
+        if rows:
+            return next((s["id"] for s in rows if s["id"] not in tried and s["ms"] + GAIN <= ms), None)
+        if ms <= want:
+            return None
+        few = self.s["finder_few"]
+        try:
+            return next((s["id"] for s in rank(public(place, few), seen(), few) if s["id"] not in tried and seen().get(s["id"], [0])[0] <= ms), None)
+        except (OSError, ValueError) as e:
+            log.warning("server list: %s", e)
+
     def find(self, first):
         """Keep the first server when it is good, otherwise hop. `first` is the join Roblox made itself."""
-        want, tried, now, few = goal(self.s["finder_ping"]), {}, first, self.s["finder_few"]
+        want, tried, now = goal(self.s["finder_ping"]), {}, first          # the goal learned before this server counts
         while now:
             job, place, ip = now
             ms, words = self.distance(ip)
@@ -251,39 +327,67 @@ class Session:
                 return now
             tried[job] = ms
             note(job, ms)
-            if ms <= want:
-                say(self.t("Good server.") + " " + words)
-                return now
             best = min(tried, key=tried.get)
-            if len(tried) >= TRIES:
-                if best == job:
-                    say(self.t("This is the best of {} servers.", len(tried)) + " " + words)
-                    return now
-                pick = best
-            else:
-                try:
-                    pick = next((s["id"] for s in rank(public(place, few), seen(), few) if s["id"] not in tried and seen().get(s["id"], [0])[0] <= ms), best)
-                except (OSError, ValueError) as e:
-                    log.warning("server list: %s", e)
-                    pick = best
-                if pick == job:
-                    return now
-            say(words + ". " + self.t("Trying a better server ({} of {})", min(len(tried) + 1, TRIES), TRIES))
-            if not self.sober.stop():
+            pick = None if ms <= (self.s["finder_ping"] or 30) or len(tried) >= TRIES else self.pick(place, tried[best], tried, want)
+            if not pick and best == job:
+                say((self.t("Good server.") if len(tried) == 1 else self.t("This is the best of {} servers.", len(tried))) + " " + words)
                 return now
-            self.launch(link(place, pick))
-            now = self.wait_join()
-            if not now and self.sober.running() and self.sober.stop():       # that server filled up or closed meanwhile
-                self.launch(link(place))
-                return self.wait_join()
+            say(words + ". " + self.t("Trying a better server ({} of {})", min(len(tried) + 1, TRIES), TRIES))
+            now = self.hop(place, pick or best)
             if now and now[0] in tried:          # back on the best one
                 say(self.t("This is the best of {} servers.", len(tried)) + " " + self.t("Your ping: {} ms", tried[now[0]]))
                 return now
         return None
 
+    def hop(self, place, job):
+        """Close Roblox and open it on this server; on any server when that one filled up or closed meanwhile."""
+        if not self.sober.stop():
+            return self.log.joined[-1] if self.log.joined else None
+        self.launch(link(place, job))
+        now = self.wait_join()
+        if not now and self.sober.running() and self.sober.stop():
+            self.launch(link(place))
+            now = self.wait_join()
+        return now
+
+    def note_playing(self, j, ms):
+        """For the globe: which game, which city, which ping."""
+        try:
+            lat, lon, city = where(j[2])
+            name = next((g["name"] for g in lately()), "")
+            write_json(_playing(), {"name": name, "city": city, "at": [math.degrees(lat), math.degrees(lon)], "ms": ms, "time": time.time()})
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            log.info("where am I: %s", e)
+
+    def better(self, j, free):
+        """Every few minutes in a game: measure again, and offer (or take) a server that became clearly nearer."""
+        if time.time() < self.next:
+            return False
+        self.next = time.time() + AGAIN
+        ms = self.distance(j[2])[0]
+        if ms is None:
+            return False
+        self.note_playing(j, ms)
+        mode = self.s["finder_watch"]
+        if not free or mode == "off" or ms <= (self.s["finder_ping"] or 30):
+            return False
+        best = next((s for s in self.offers(j[1]) if s["id"] != j[0] and s["measured"] and s["playing"] is not None and s["ms"] + 2 * GAIN <= ms), None)
+        if not best:
+            return False
+        words = self.t("Your ping is {} ms. A server in {} has {} ms.", ms, best["city"], best["ms"])
+        if mode == "move":
+            say(words)
+        elif not ask(words, self.t("Move me there")):
+            return False
+        if not self.sober.stop():
+            return False
+        self.launch(link(j[1], best["id"]))
+        return True
+
     def play(self, url=""):
+        chosen = bool(self.s["finder"] and url and free_choice(url))
         if self.sober.running():                 # Roblox is open already: Sober takes the link, and the run that watches it goes on
-            self.sober.start(url)
+            self.sober.start(self.ahead(url) if chosen else url)
             if self.s["roblox_fullscreen"]:
                 roblox.fullscreen_when_open(20)
             return
@@ -292,24 +396,36 @@ class Session:
                 roblox.set_own("FramerateCap", self.s["roblox_fps"])          # Roblox can only read it before it starts
         except (OSError, ValueError) as e:
             log.warning("frame limit: %s", e)
+        try:
+            keep_flags(self.s["flags_on"])
+        except (OSError, ValueError) as e:
+            log.warning("flags: %s", e)
         undo = self.speed_up()
         try:
-            self.launch(url)
-            known, last, first = set(), None, True
-            while (j := self.wait_join(known, 12 * 3600 if known else 1800)):
+            to, last, free = self.ahead(url) if chosen else url, None, free_choice(url) if url else self.s["finder_every"]
+            self.launch(to)
+            j = self.wait_join(seconds=120 if to != url else 1800)
+            if not j and to != url and self.sober.running() and self.sober.stop():
+                self.launch(url)                 # the chosen server filled up or closed on the way
+                j = self.wait_join(seconds=1800)
+            while j:
                 try:
                     here = game(j[1])["id"]
                 except (OSError, ValueError, KeyError, IndexError, TypeError):
                     here = j[1]
                 if here != last:                 # a new map; moves inside one game are left alone
-                    free = free_choice(url) if first and url else self.s["finder_every"]
+                    free = free if last is None else self.s["finder_every"]
                     if self.s["finder"] and free:
                         j = self.find(j) or j
                     elif self.s["finder"] and (words := self.distance(j[2])[1]):
                         say(words)
                     played(j[1], seen().get(j[0], [None])[0])
-                known, last, first = {x[0] for x in self.log.joined} | {j[0]}, here, False
+                    self.next = time.time() + AGAIN
+                    self.note_playing(j, seen().get(j[0], [None])[0])
+                last = here
+                j = self.wait_join({x[0] for x in self.log.joined} | {j[0]}, 12 * 3600, lambda j=j: self.better(j, free))
         finally:
+            _playing().unlink(missing_ok=True)
             for step in undo:
                 step()
 

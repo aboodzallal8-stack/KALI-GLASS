@@ -11,15 +11,16 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap, QSyntaxHighlighter, 
 from PySide6.QtWidgets import (QAbstractItemView, QCompleter, QFileDialog, QGridLayout, QHeaderView, QLabel, QLineEdit, QPlainTextEdit,
                                QTableWidget, QTableWidgetItem, QTextEdit, QWidget)
 
-from ...core import backup, fastflags as ff, looks, roblox, servers, shellctl
+from ...core import backup, fastflags as ff, looks, net, regions, roblox, servers, shellctl
 from ...core.util import slug, write_json
 from ..glass import (Combo, D, Glass, Page, SliderRow, Spin, State, Swatch, Tabs, Toggle, alpha, button, column, confirm, empty, label, later, row)
+from ..globe import Globe
 from ..i18n import lang, t
 from ..icons import pixmap
 from .more import line
 
 # one click each: a preset of flags, Sober's own graphics mode, and words
-EASY = (("smooth", "2-smooth", "performance", "rocket", "Highest FPS", "Lighter textures and no grass, so the frame rate stays high. Best for fighting games and full servers."),
+EASY = (("smooth", "2-smooth", "performance", "rocket", "Highest FPS", "No grass and simple lighting, so the frame rate stays high, with sharp textures. Best for fighting games and full servers."),
         ("mid", "5-balanced", "balanced", "dashboard", "Balanced", "Good textures and a steady frame rate."),
         ("full", "3-sharp", "quality", "effects", "Best looks, full GPU", "Full textures, smooth edges and far models. Made for strong cards like yours: {}."),
         ("clean", None, "balanced", "clean", "Plain Roblox", "No flags at all, exactly as Roblox comes."))
@@ -198,6 +199,7 @@ class FlagsPage(Page):
         except ValueError:
             d = None
         self.draft, self.saved, self.rows = d, {}, {}
+        self.cities, self.me = [], None
         # target bar
         bar = Glass(gap=10)
         self.pick = Combo([("sober", t("Sober (Roblox on Linux)")), ("mocktail", t("Mocktail (used by Masterstrap)")), ("file", t("A ClientAppSettings.json file"))], self.target.id)
@@ -299,6 +301,8 @@ class FlagsPage(Page):
             fn()
         ok = self.ctx.attempt(go, good)
         self.read_target()
+        if ok and self.target.id != "file":
+            self.ctx.settings.put("flags_on", self.saved)          # written again at every start
         self.sync()
         return ok
 
@@ -430,6 +434,22 @@ class FlagsPage(Page):
         self.write(go, t("{} is on. Press the start button and play.", t(name)))
         self.ask_speed()
 
+    SHARP = {"DFFlagTextureQualityOverrideEnabled": True, "DFIntTextureQualityOverride": 3, "FIntDebugForceMSAASamples": 4}
+
+    def sharpen(self):
+        if not self.closed():
+            return
+        level = self.saved.get("DFIntDebugFRMQualityLevelOverride")
+        self.set_draft({**self.saved, **self.SHARP, **({"DFIntDebugFRMQualityLevelOverride": 21} if level is not None else {})})
+
+        def go():
+            self.target.write(self.draft)
+            self.also()
+            if self.target.id == "sober":
+                ff.SoberTarget().set_option("graphics_optimization_mode", "quality")
+        self.write(go, t("The picture is sharp from the next start of Roblox."))
+        self.ask_speed()
+
     def show_easy(self):
         mode = None
         if self.target.id == "sober" and not self.problem:
@@ -452,15 +472,22 @@ class FlagsPage(Page):
         friend.clicked.connect(lambda on: s.put("finder_every", not on))
         want = Combo([(0, t("Learn it by itself"))] + [(n, f"\u200e{n} ms") for n in (40, 60, 80, 100, 120, 150)], s["finder_ping"])
         want.activated.connect(lambda *_: s.put("finder_ping", want.currentData()))
+        watch = Combo([("ask", t("Ask me")), ("move", t("Move me by itself")), ("off", t("Do nothing"))], s["finder_watch"])
+        watch.activated.connect(lambda *_: s.put("finder_watch", watch.currentData()))
         few = Combo([(False, t("Lowest ping")), (True, t("Fewest players"))], s["finder_few"])
         few.activated.connect(lambda *_: s.put("finder_few", few.currentData()))
         a = Glass(gap=10)
         self.auto_state = State("info", "", wrap=True)
-        a.add(line(t("Best server on every map, by itself"), self.auto, t("Open Roblox any way you like and pick a map. When your ping there is high, KALI GLASS tries up to three other servers and leaves you in the best one.")),
+        a.add(line(t("Best server on every map, by itself"), self.auto, t("Open Roblox any way you like and pick a map. KALI GLASS finds out in which city each server is, measures your ping to it, and puts you in the nearest one that has room.")),
               self.auto_state,
               line(t("I am joining friends now"), friend, t("Leaves the servers you pick inside Roblox alone. Links to private servers and friends are never changed.")),
+              line(t("A nearer server appears while I play"), watch, t("Looked for every 10 minutes. Moving starts the map again, so you lose what the map does not save.")),
               line(t("Happy with a ping of"), want), line(t("Try first"), few))
-        self.recent = Glass(gap=8)
+        self.recent, self.link_ = Glass(gap=8), Glass(gap=10)
+        self.link_.hide()
+        self.offers, self.earth, self.where = [], Globe(330), label("", "head", True)
+        self.earth.picked.connect(self.list_city)
+        self.about = label("", "sub", True)
         b = Glass(gap=10)
         self.game = QLineEdit()
         self.game.setPlaceholderText(t("Paste the game's link from roblox.com"))
@@ -469,8 +496,14 @@ class FlagsPage(Page):
         self.look_b = button(t("Show servers"), self.look_up, "search")
         self.join_b = button(t("Join the best one"), self.join_best, "rocket", "main")
         self.found = column(gap=6)
-        b.add(label(t("Pick a server yourself"), "head"), row(self.game, self.look_b, self.join_b), self.found)
-        col = column(a, self.recent, b, gap=12)
+        self.found.setAlignment(Qt.AlignTop)
+        side = column(self.where, self.about, label(t("Pick a server yourself"), "head"), self.game, row(self.look_b, self.join_b, None), self.found, gap=10)
+        side.addStretch(1)
+        both = row(self.earth, side, gap=18)
+        both.setStretch(1, 1)
+        self.stacks.append((both, 680))
+        b.add(both, label(t("Green is under 60 ms, orange under 120, red above. Click a city to see its servers. The cities come from RoValra, a free public service: it gets the map's number and server numbers, nothing about you."), "sub", True))
+        col = column(b, a, self.recent, self.link_, gap=12)
         col.addStretch(1)
         col.setContentsMargins(0, 0, 0, 0)
         w.setLayout(col)
@@ -508,25 +541,86 @@ class FlagsPage(Page):
         except ValueError as e:
             self.ctx.toast(t(str(e)), "warn")
 
+    def ask_map(self):
+        """The cities, your own place and the server you are on now."""
+        def done(r, err):
+            if err:
+                return
+            (self.cities, self.me), now = r
+            self.turn(now)
+        later(self, lambda: (regions.table(), servers.playing()), done)
+        later(self, net.look, self.show_net)
+
+    def turn(self, now=None):
+        best = self.offers[0] if self.offers else None
+        at = {c["city"]: c["at"] for c in self.cities}
+        if now and not best:
+            self.where.setText(t("You are playing {} in {}", now["name"] or "Roblox", now["city"] or "–"))
+            self.about.setText(t("Your ping: {} ms", now["ms"]) if now["ms"] is not None else "")
+        elif best:
+            self.where.setText(t("Nearest server with room: {}, {} ms", best["city"], best["ms"]))
+            self.about.setText(t("Measured from your computer just now.") if best["measured"] else t("Judged by distance, because this server does not answer a ping."))
+        elif self.cities and self.cities[0]["ms"] is not None:
+            c = self.cities[0]
+            self.where.setText(t("Nearest server city: {}, {} ms", c["city"], c["ms"]))
+            self.about.setText(t("Measured from your computer earlier.") if c["measured"] else t("Judged by distance. It is measured when you look for a map's servers."))
+        self.earth.show_marks(self.cities, self.me, at.get(best["city"]) if best else tuple(now["at"]) if now else self.cities[0]["at"] if self.me else None)
+
+    def show_net(self, n, err):
+        empty(self.link_.box)
+        self.link_.setVisible(bool(n))
+        if not n:
+            return
+        self.link_.add(label(t("The part of your ping made at home"), "head"))
+        ms = n["router"]
+        far = ms is not None and ms > 6
+        self.link_.add(State("info" if ms is None else "warn" if far else "yes", (t("From your computer to the router: {} ms.", ms) if ms is not None else t("Your router does not answer a ping.")) + " " +
+                             (t("You are on Wi-Fi. A cable lowers your ping and stops the jumps.") if n["wifi"] else t("You are on a cable, which is the best way.")), wrap=True))
+        if n["busy"] > 5:
+            self.link_.add(State("warn", t("Something is using {} Mbit/s right now. Downloads and videos raise your ping while you play.", n["busy"]), wrap=True))
+        if n["saving"] is not None:
+            save = Toggle(not n["saving"])
+            save.clicked.connect(lambda on: later(self, lambda: net.set_saving(n["card"], not on), lambda r, e: (self.ctx.toast(t("Saved") if r and r[0] else t(str(e or r[1])), "yes" if r and r[0] else "no"), later(self, net.look, self.show_net))))
+            self.link_.add(line(t("Keep Wi-Fi awake"), save, t("Turns off Wi-Fi power saving, which makes the ping jump. The connection drops for a moment.")))
+
     def look_up(self):
         place = self.read_game()
         if not place:
             return
         self.look_b.setEnabled(False)
         few = self.ctx.settings["finder_few"]
+        empty(self.found)
+        self.found.addWidget(State("info", t("Measuring your ping to the servers of this map"), wrap=True))
 
-        def done(found, err):
+        def done(r, err):
             self.look_b.setEnabled(True)
-            empty(self.found)
-            if err or not found:
-                return self.found.addWidget(State("warn", t(str(err)) if err else t("No public server has room right now."), wrap=True))
-            known = servers.seen()
-            for s in found[:8]:
-                mine = known.get(s["id"])
-                words = t("Your ping: {} ms", mine[0]) if mine else t("Average ping of its players: {} ms", s.get("ping") or "–")
-                self.found.addLayout(row(label(t("Players: {} of {}", s["playing"], s["maxPlayers"])), label(words, "sub"), button(t("Join"), lambda j=s["id"]: self.closed() and self.launch(servers.link(place, j))), gap=14))
-            self.found.addWidget(label(t("Roblox tells only the average ping of the players on a server, not yours. Yours is measured after joining."), "sub"))
-        later(self, lambda: servers.rank(servers.public(place, few), servers.seen(), few), done)
+            self.offers, (self.cities, self.me) = r if r else ([], (self.cities, self.me))
+            if not self.offers:                  # the cities are not known: Roblox's own list
+                return later(self, lambda: servers.rank(servers.public(place, few), servers.seen(), few), lambda found, e: self.list_plain(place, found, e))
+            self.place = place
+            self.turn()
+            self.list_city()
+        later(self, lambda: (regions.offers(place, few), regions.table()), done)
+
+    def list_city(self, city=""):
+        rows = [s for s in self.offers if not city or s["city"] == city][:6]
+        empty(self.found)
+        if not rows:
+            c = next((c for c in self.cities if c["city"] == city), None)
+            return self.found.addWidget(label(f"{city}: \u200e{c['ms']} ms. " * bool(c and c["ms"] is not None) + (t("No server of this map was found there.") if self.offers else t("Paste a map's link to see its servers there.")), "sub", True))
+        for s in rows:
+            n = t("Players: {} of {}", s["playing"], s["maxPlayers"]) if s["playing"] is not None else t("Players: not known")
+            r = row(column(label(f"{s['city']}  \u200e{'' if s['measured'] else '~'}{s['ms']} ms", "name"), label(n, "sub")), button(t("Join"), lambda j=s["id"]: self.closed() and self.launch(servers.link(self.place, j))), gap=14)
+            r.setStretch(0, 1)
+            self.found.addLayout(r)
+
+    def list_plain(self, place, found, err):
+        empty(self.found)
+        if err or not found:
+            return self.found.addWidget(State("warn", t(str(err)) if err else t("No public server has room right now."), wrap=True))
+        for s in found[:6]:
+            self.found.addLayout(row(label(t("Players: {} of {}", s["playing"], s["maxPlayers"])), label(t("Average ping of its players: {} ms", s.get("ping") or "–"), "sub"), button(t("Join"), lambda j=s["id"]: self.closed() and self.launch(servers.link(place, j))), gap=14))
+        self.found.addWidget(label(t("The cities of these servers could not be asked. Yours is measured after joining."), "sub", True))
 
     # --- looks --------------------------------------------------------------
     def make_looks(self):
@@ -546,7 +640,8 @@ class FlagsPage(Page):
                  label(t("Sober's own guide describes this way. Only you see it. Games that draw their own pointer keep theirs."), "sub"),
                  State("warn", t("Roblox says replacing its files is against its terms, so this is your own choice and risk."), wrap=True))
         why = Glass(gap=6).add(label(t("Headless and Korblox"), "head"),
-                               label(t("Taken out, because they did nothing. Since 2026 Roblox loads head shapes from its servers instead of from files on your computer, so replacing the files changes no avatar. What is left is the real bundle from the shop, or intercepting Roblox's connection, which can get your account banned."), "sub"))
+                               label(t("Free, and without any risk to your account, inside the map Catalog Avatar Creator: open it, press the copy button here, then paste it into the chat there. The look stays in that map. To wear it in every map you need the real bundle from the shop; files on your computer do nothing since 2026, and tools that break into Roblox's connection can get you banned."), "sub", True),
+                               row(button(t("Open the map"), lambda: self.closed() and self.launch(servers.link(7041939546)), "rocket", "main"), button("\u200e/headless", lambda: self.ctx.copy("/headless"), "copy"), button("\u200e/korblox", lambda: self.ctx.copy("/korblox"), "copy"), None))
         col = column(card, why, gap=12)
         col.addStretch(1)
         col.setContentsMargins(0, 0, 0, 0)
@@ -600,7 +695,7 @@ class FlagsPage(Page):
         auto = Toggle(s["roblox_fullscreen"])
         auto.clicked.connect(lambda on: s.put("roblox_fullscreen", on))
         now = button(t("Switch now"), self.fullscreen, "expand")
-        full.add(label(t("Full screen"), "head"), line(t("Open Roblox in full screen"), auto, t("Works for the start button above.")),
+        full.add(label(t("Full screen"), "head"), line(t("Open Roblox in full screen"), auto, t("Whichever way Roblox opens, also from Masterstrap, while the glass shell is on. It stays full screen until you press F11.")),
                  line(t("Full screen while playing"), now, t("Inside Roblox you can also press F11. The switch in Roblox's own menu does nothing on Linux.")))
         self.speed, self.mine = Glass(gap=10), Glass(gap=10)
         col = column(full, self.speed, self.mine, gap=12)
@@ -626,6 +721,7 @@ class FlagsPage(Page):
         for b in self.easy_b.values():
             b.card.text.setText(t(b.card.about, (cards or [t("your graphics card")])[0].split("[")[-1].split("]")[0]))
         empty(self.health.box)
+        self.health.add(line(t("Is the picture blurry or jagged?"), button(t("Sharpen it"), self.sharpen, "effects"), t("Full textures, smooth edges and Sober's quality mode, on top of the flags you have.")))
         self.health.add(label(t("Why games can lag"), "head"))
         if driver and driver[2]:
             self.health.add(State("no", t(driver[1]), wrap=True), row(label(driver[2], "mono"), button(t("Copy command"), lambda: self.ctx.copy(driver[2]), "copy")))
@@ -945,5 +1041,6 @@ class FlagsPage(Page):
         self.more.pick(k)
         if k == "servers":
             self.show_auto()
+            self.ask_map()
         if k in ("play", "easy"):
             self.ask_speed()
