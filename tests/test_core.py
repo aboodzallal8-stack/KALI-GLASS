@@ -592,6 +592,10 @@ def test_bad_updates_change_nothing(home, github):
     github.files["kali-glass-app.zip"] += b"x"
     with pytest.raises(OSError, match="damaged"):
         update.auto()
+    github("9.0.0")
+    github.files["version.json"] = github.files["version.json"].replace(b'{', b'{"file": "../../elsewhere.zip", ')
+    with pytest.raises(ValueError):
+        update.auto()
     github.files["version.json"] = b'{"version": "../../x", "sha256": "0"}'
     with pytest.raises(ValueError):
         update.auto()
