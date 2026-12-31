@@ -380,6 +380,13 @@ def column(*items, gap=2):
     return v
 
 
+def line(text, w, help="", gap=16):
+    r = row(column(label(text), *([label(help, "sub")] if help else [])), w, gap=gap)
+    r.setStretch(0, 1)
+    w.setAccessibleName(text)
+    return r
+
+
 def empty(layout):
     while layout.count():
         i = layout.takeAt(0)

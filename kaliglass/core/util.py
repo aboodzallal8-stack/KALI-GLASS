@@ -40,6 +40,10 @@ def data_dir() -> Path:
     return data_home() / "kali-glass"
 
 
+def cache_dir() -> Path:
+    return _xdg("XDG_CACHE_HOME", ".cache") / "kali-glass"
+
+
 def log_file() -> Path:
     return _xdg("XDG_STATE_HOME", ".local/state") / "kali-glass" / "kali-glass.log"
 

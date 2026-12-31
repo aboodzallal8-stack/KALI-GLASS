@@ -45,7 +45,7 @@ def allowlist():
             return names, d["date"]
     except (OSError, ValueError, KeyError, TypeError):
         pass
-    return {f["name"] for f in catalog()["flags"]}, None
+    return {f["name"] for f in catalog()["flags"] if f["category"] != "extra"}, None
 
 
 def fetch_allowlist(url=LIVE_URL):
@@ -181,7 +181,7 @@ def check(flags):
             warn.append((k, T("This is not a FastFlag name.")))
             continue
         if k not in allowed:
-            warn.append((k, T("Not on Roblox's allowlist, so Roblox ignores it.")))
+            warn.append((k, T("Not on Roblox's allowlist: Sober ignores it. Mocktail hands it to Roblox, and Masterstrap adds flags in its own way.")))
         kind, s = kind_of(k), str(v).strip().lower()
         if kind == "bool" and s not in ("true", "false"):
             warn.append((k, T("Should be true or false.")))
@@ -228,6 +228,7 @@ def diff(old, new):
 class SoberTarget:
     id, label = "sober", "Sober"
     flatpak = SOBER
+    patience = 45              # seconds until its window has to be there
 
     @property
     def path(self):
@@ -324,12 +325,51 @@ class MocktailTarget(SoberTarget):
         if self.read() != {k: natural(k, v) for k, v in flags.items()}:
             raise OSError(T("The file did not keep the new flags"))
 
-    def start(self):
+    def stop(self):
+        for p in psutil.process_iter(["name"]):
+            if p.info["name"] == self.id:
+                try:
+                    p.terminate()
+                except psutil.Error:
+                    pass
+        return super().stop()
+
+    def start(self, link=""):
         if shutil.which("flatpak") and (home() / ".var/app" / self.flatpak).is_dir():
-            return super().start()
+            return super().start(link)
         if not shutil.which("mocktail"):
             raise OSError(T("Mocktail's program was not found. Start Roblox from Masterstrap."))
-        subprocess.Popen(["mocktail"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        subprocess.Popen(["mocktail", *([link] if link else [])], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+class Masterstrap(SoberTarget):
+    """Roblox opened by Masterstrap, with whatever flags Masterstrap itself adds. This app only hands it the link."""
+    id, label, patience = "masterstrap", "Masterstrap", 600
+
+    @staticmethod
+    def program():
+        own = home() / ".local/bin/masterstrap"
+        return shutil.which("masterstrap") or (str(own) if own.is_file() else None)
+
+    def problem(self):
+        return "" if self.program() else T("Masterstrap was not found on this computer.")
+
+    def running(self):
+        return SoberTarget().running() or MocktailTarget().running()
+
+    def stop(self):
+        return all([SoberTarget().stop(), MocktailTarget().stop()])
+
+    def start(self, link=""):
+        if self.problem():
+            raise OSError(self.problem())
+        subprocess.Popen([self.program(), *([link] if link else [])], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def runner(settings):
+    """The program that opens Roblox. One that is gone counts as Sober, so Roblox always opens."""
+    r = {"mocktail": MocktailTarget, "masterstrap": Masterstrap}.get(settings["runner"], SoberTarget)()
+    return SoberTarget() if r.problem() else r
 
 
 def natural(name, v):

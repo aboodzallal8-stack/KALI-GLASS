@@ -1,6 +1,7 @@
 """Wallpapers painted from a theme's four backdrop colours. Safe to call off the GUI thread (QImage only)."""
 import math
 import random
+import shutil
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
@@ -158,6 +159,17 @@ def pictures_dir():
     from PySide6.QtCore import QStandardPaths
     base = QStandardPaths.writableLocation(QStandardPaths.PicturesLocation)
     return (home() / "Pictures" if not base or base == str(home()) else type(home())(base)) / "KaliGlass"
+
+
+def at_home(path):
+    """A picture on another drive is not there yet at login, so a copy in the home folder is used instead."""
+    path = type(home())(path).resolve()
+    if home().resolve() in path.parents:
+        return path
+    copy = pictures_dir() / f"copy-{path.name}"
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(path, copy)
+    return copy
 
 
 def export(theme, w, h, style, seed):

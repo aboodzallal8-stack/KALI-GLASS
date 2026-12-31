@@ -144,7 +144,7 @@ def paint(p, box, lat, lon, marks=(), me=None, to=None, beat=0.0, names=3):
         x, y, d = view(ball(*m["at"]))
         if d < .05:
             continue
-        pt, col, target = QPointF(x * r, y * r), QColor(tone(m.get("ms"))), to is not None and tuple(m["at"]) == tuple(to)
+        pt, col, target = QPointF(x * r, y * r), QColor(tone(m.get("ms")) if m.get("n") != 0 else "#8b97a5"), to is not None and tuple(m["at"]) == tuple(to)
         spots[m["city"]] = pt + c
         if target:
             ring_ = QColor(col)
@@ -154,8 +154,9 @@ def paint(p, box, lat, lon, marks=(), me=None, to=None, beat=0.0, names=3):
             p.drawEllipse(pt, 5 + 13 * beat, 5 + 13 * beat)
         p.setPen(QPen(QColor(255, 255, 255, 230), 1.2))
         p.setBrush(col)
-        p.drawEllipse(pt, 5.5 if target else 4, 5.5 if target else 4)
-        if names and (len(taken) < names or target):
+        size = 5.5 if target else 4 if m.get("n") != 0 else 2.5
+        p.drawEllipse(pt, size, size)
+        if names and (len(taken) < names and m.get("n") != 0 or target):
             words = m["city"] + (f"  \u200e{m['ms']} ms" if m.get("ms") is not None else "")
             tag = QRectF(p.fontMetrics().boundingRect(words)).adjusted(-7, -3, 7, 3)
             tag.moveCenter(pt + QPointF(tag.width() / 2 + 10 if x < .35 else -tag.width() / 2 - 10, -4))

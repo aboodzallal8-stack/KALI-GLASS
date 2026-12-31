@@ -19,7 +19,7 @@ def way_out():
 
 def look():
     """{card, wifi, router: ms or None, saving: True/False/None, busy: Mbit/s used right now}. None without a connection."""
-    from .servers import ping
+    from .servers import ping, where
     way = way_out()
     if not way:
         return None
@@ -32,7 +32,11 @@ def look():
         time.sleep(1)
     b, took = psutil.net_io_counters(True).get(card), time.time() - began
     busy = (b.bytes_recv - a.bytes_recv + b.bytes_sent - a.bytes_sent) * 8 / took / 1e6 if a and b else 0
-    return {"card": card, "wifi": wifi, "router": ms, "saving": out.strip().endswith("on") if ok else None, "busy": round(busy, 1)}
+    try:
+        city = where()[2]
+    except (OSError, ValueError, KeyError, TypeError):
+        city = ""
+    return {"city": city, "card": card, "wifi": wifi, "router": ms, "saving": out.strip().endswith("on") if ok else None, "busy": round(busy, 1)}
 
 
 def set_saving(card, on):

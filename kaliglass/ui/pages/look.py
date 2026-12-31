@@ -8,10 +8,10 @@ from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QImageReader, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import QCheckBox, QFileDialog, QGridLayout, QLabel, QLineEdit, QSizePolicy
 
-from ...core import themes, wallpaper
+from ...core import display, themes, wallpaper
 from ...core.themes import Theme
 from ...core.util import slug, write_json
-from ..glass import (Combo, Glass, Page, Preview, SliderRow, State, Swatch, Tabs, button, column, confirm, empty, label, later, row)
+from ..glass import (line, Combo, Glass, Page, Preview, SliderRow, State, Swatch, Tabs, Toggle, button, column, confirm, empty, label, later, row)
 from ..i18n import lang, t
 
 STYLE_NAMES = {"ribbons": "Ribbons", "mesh": "Drops", "aurora": "Aurora", "dunes": "Dunes", "rings": "Ripples"}
@@ -323,6 +323,10 @@ class WallpaperPage(Page):
         self.size = label("", "sub")
         main.add(self.view, row(self.tabs, button(t("Shuffle"), self.shuffle, "shuffle")),
                  row(self.fit, self.go, button(t("Save picture"), self.save, "export"), None, self.size))
+        self.stay = Toggle(bool(self.ctx.settings["wallpaper_on"]))
+        self.stay.clicked.connect(self.keep)
+        self.stay.setEnabled(be.id == "xfce")
+        main.add(line(t("Bring it back after every start"), self.stay, t("XFCE can forget the picture when a monitor gets another name. This puts it on again at login.")))
         if not be.usable:
             main.add(State("warn", t(be.why_not()), wrap=True))
         self.body.addWidget(main)
@@ -336,7 +340,14 @@ class WallpaperPage(Page):
         self.ctx.themeChanged.connect(self.draw)
         self.fill()
 
+    def keep(self, on):
+        path = self.ctx.backend.current_wallpaper("")[0] if on else ""
+        self.ctx.settings.put("wallpaper_on", [path, self.fit.currentData()] if path else None)
+        self.ctx.attempt(display.at_login, t("Saved"))
+        self.stay.setChecked(bool(path))
+
     def entered(self):
+        self.stay.setChecked(bool(self.ctx.settings["wallpaper_on"]))
         self.draw()
 
     def resizeEvent(self, e):

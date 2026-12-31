@@ -27,9 +27,13 @@ DEFAULTS = {
     "finder_every": True,      # also for maps picked inside Roblox itself
     "finder_taken": False,     # the menu entry was offered once
     "roblox_fps": 9999,
+    "sky_picture": "",
     "pointer_color": "#5cc8f5",
     "finder_ping": 0,          # 0 = learn it
     "finder_few": False,
+    "finder_country": "",      # two letters, empty = the nearest
+    "runner": "sober",         # what opens Roblox: sober, masterstrap or mocktail
+    "wallpaper_on": None,      # [picture, layout] put on the desktop by this app, brought back at login
     "finder_watch": "ask",     # while playing: ask, move or off
     "flags_on": None,          # the flags applied last, put back at every start
 }
@@ -62,7 +66,12 @@ class Settings(dict):
 
     def put(self, key, value):
         self[key] = value
+        try:        # only this key: the shell, a running game or an older version may have saved others meanwhile
+            old = json.loads(self.path.read_text("utf-8"))
+            old = old if isinstance(old, dict) else dict(self)
+        except (OSError, ValueError):
+            old = dict(self)
         try:
-            write_json(self.path, dict(self))
+            write_json(self.path, {**old, key: value})
         except OSError as e:
             log.error("cannot save settings: %s", e)

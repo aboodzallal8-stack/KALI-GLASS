@@ -1,0 +1,12 @@
+{
+  "name": "Clear view",
+  "name_ar": "رؤية صافية",
+  "note": "For Mocktail only. No blur, no glow and no sun rays, with sharp textures.",
+  "flags": {
+    "DFFlagTextureQualityOverrideEnabled": true,
+    "DFIntTextureQualityOverride": 3,
+    "FIntDebugForceMSAASamples": 4,
+    "FFlagDisablePostFx": true,
+    "FIntRobloxGuiBlurIntensity": 0
+  }
+}

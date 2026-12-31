@@ -4,6 +4,7 @@ import math
 import re
 import subprocess
 import time
+from pathlib import Path
 
 import psutil
 
@@ -105,15 +106,48 @@ def _login():
 
 def keep_fake(name, mode, size):
     """Bring the stretched size back at every login; XFCE itself cannot store it."""
-    from .shellctl import command
     write_json(_kept(), {"name": name, "mode": list(mode), "size": list(size)})
-    exe = " ".join(f'"{a}"' for a in command("--screen"))
-    write_atomic(_login(), f"[Desktop Entry]\nType=Application\nName=KALI GLASS screen size\nExec={exe}\nOnlyShowIn=XFCE;\n")
+    at_login()
+
+
+def at_login():
+    """One small start-up entry brings back at login what XFCE forgets: the stretched size and, under another monitor name, the wallpaper."""
+    from .settings import Settings
+    from .shellctl import command
+    if _kept().exists() or Settings()["wallpaper_on"]:
+        exe = " ".join(f'"{a}"' for a in command("--screen"))
+        write_atomic(_login(), f"[Desktop Entry]\nType=Application\nName=KALI GLASS screen and wallpaper\nExec={exe}\nOnlyShowIn=XFCE;\n")
+    else:
+        _login().unlink(missing_ok=True)
 
 
 def forget_fake():
     _kept().unlink(missing_ok=True)
-    _login().unlink(missing_ok=True)
+    at_login()
+
+
+def bring_back_wallpaper(backend, rounds=(0, 6, 20)):
+    """At login: the picture chosen in the app, on every monitor by the name it has now, and a desktop program that shows it.
+    Looked at again a little later, because monitors and XFCE's own settings arrive in their own time."""
+    from .settings import Settings
+    done = False
+    for wait in rounds:
+        time.sleep(wait)
+        keep = Settings()["wallpaper_on"]                    # read each time: it may be changed by hand meanwhile
+        if not (isinstance(keep, list) and len(keep) == 2 and Path(str(keep[0])).is_file()):
+            return done
+        names = [s["name"] for s in screens()[0] if s["current"]]
+        backend.refresh()
+        have = [Path(backend.current_wallpaper(n, True)[0] or "/usr/share") for n in names]
+        if any(p.is_file() and p != Path(keep[0]) and not p.is_relative_to("/usr/share") for p in have):
+            return done                                      # a picture of the user's own, chosen elsewhere
+        # shortcut: a stock picture picked in XFCE itself looks like a lost one; the switch on the Wallpaper page turns this off
+        if any(p != Path(keep[0]) for p in have):
+            done = backend.set_wallpaper(keep[0], keep[1], names)[0]
+            log.info("wallpaper brought back on %s: %s", ", ".join(names), done)
+        if not painter_running():
+            subprocess.Popen(["xfdesktop"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    return done
 
 
 def bring_back():

@@ -3,6 +3,7 @@ import fcntl
 import math
 import os
 import signal
+import socket
 import time
 
 from PySide6.QtCore import (QEasingCurve, QFileSystemWatcher, QPoint, QPointF, QPropertyAnimation, QRect, QRectF, QSocketNotifier, Qt, QTimer, Property)
@@ -677,8 +678,8 @@ class Shell:
         self.app, self.x, self.split = app, X(), False
         self.backend = desktop.detect()
         self.stamp, self.wall_key, self.wall = 0, None, QImage(8, 8, QImage.Format_RGB32)
-        self.panel = self.dock = self.music = self.weather = self.vitals = self.earth = None
-        self.games = set()
+        self.panel = self.dock = self.music = self.weather = self.vitals = self.earth = self.quick = None
+        self.games, self.key = set(), None
         self.held, self.bare = None, 0
         self.gaming = False           # a full-screen window is in front, so nothing here needs to work
         self.load()
@@ -712,6 +713,12 @@ class Shell:
         self.theme = themes.in_mode(everything.get(s["theme"]) or everything["abyss"], s["mode"])
         set_language(s["language"])
         D.load(self.theme)
+
+    def open_quick(self):
+        from .quick import Quick
+        if self.opt["quick"]:
+            self.quick = self.quick or Quick(self)
+            self.quick.toggle()
 
     def remember(self, **kw):
         shellctl.save_state(**kw)
@@ -763,6 +770,9 @@ class Shell:
         self.weather = self._have(self.weather, o["weather"], Weather)
         self.vitals = self._have(self.vitals, o["vitals"], Vitals)
         self.earth = self._have(self.earth, o["earth"], Earth)
+        if o["quick"] != self.key and self.backend.id == "xfce":
+            self.key = o["quick"]
+            shellctl.set_key(self.key)
         y = 62
         for card, there in ((self.weather, bool(o["city"])), (self.vitals, True), (self.earth, bool(self.earth and self.earth.isVisible())), (self.music, True)):
             if card:
@@ -895,9 +905,15 @@ def main():
     QIcon.setThemeSearchPaths([*QIcon.themeSearchPaths(), "/var/lib/flatpak/exports/share/icons", str(data_home() / "flatpak/exports/share/icons")])
     shell = Shell(app)
     app.setStyleSheet(D.qss())
-    signal.signal(signal.SIGTERM, lambda *_: app.quit())
-    beat = QTimer(timeout=lambda: None)           # lets Python notice the signal
-    beat.start(400)
+    ear, mouth = socket.socketpair()              # a signal writes its number here, which wakes Qt at once
+    mouth.setblocking(False)
+    signal.set_wakeup_fd(mouth.fileno())
+    for n in (signal.SIGTERM, signal.SIGUSR1):
+        signal.signal(n, lambda *_: None)
+    wake = QSocketNotifier(ear.fileno(), QSocketNotifier.Read)
+    wake.activated.connect(lambda *_: [app.quit() if n == signal.SIGTERM else shell.open_quick() for n in ear.recv(64) if n in (signal.SIGTERM, signal.SIGUSR1)])
+    if shell.state["night"]:
+        shell.remember(night=False)               # the colours went back at logout
     if shell.opt["panel"] and not shell.split:
         panel.split()
         QTimer.singleShot(1500, shell.reload)

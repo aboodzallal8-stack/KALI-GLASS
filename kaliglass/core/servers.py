@@ -16,11 +16,13 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 from .. import __version__
 from . import perf, regions, roblox, shellctl
-from .fastflags import MocktailTarget, SoberTarget
-from .util import data_dir, data_home, home, log, run, write_atomic, write_json
+from .fastflags import MocktailTarget, SoberTarget, runner
+from .util import cache_dir, data_dir, data_home, home, log, run, write_atomic, write_json
 
 T = lambda s: s
 JOB = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
@@ -55,6 +57,54 @@ def _get(url):
     req = urllib.request.Request(url, headers={"User-Agent": f"KaliGlass/{__version__}", "Accept": "application/json"})
     with urllib.request.urlopen(req, timeout=8) as r:
         return json.loads(r.read(3_000_000))
+
+
+def search(name):
+    """[{id, name, place, players, by}] of games with this name, from Roblox's own search."""
+    d = _get(f"https://apis.roblox.com/search-api/omni-search?searchQuery={urllib.request.quote(name[:80])}&pageType=all&sessionId={uuid.uuid4()}")
+    out = []
+    for group in d.get("searchResults") or []:
+        for g in group.get("contents") or [] if group.get("contentGroupType") == "Game" else []:
+            if g.get("universeId") and g.get("rootPlaceId") and not g.get("isSponsored"):
+                out.append({"id": int(g["universeId"]), "name": str(g.get("name", ""))[:80], "place": int(g["rootPlaceId"]), "players": int(g.get("playerCount") or 0), "by": str(g.get("creatorName") or "")[:40]})
+    return out[:8]
+
+
+def shop(words, keep):
+    """[{id, bundle, name, price}] of things for sale in Roblox's shop whose name or kind fits."""
+    d = _get(f"https://catalog.roblox.com/v1/search/items/details?Keyword={urllib.request.quote(words)}&Limit=30&salesTypeFilter=1")
+    out = [{"id": int(i["id"]), "bundle": i.get("itemType") == "Bundle", "name": str(i.get("name", ""))[:80], "price": i["price"]}
+           for i in d.get("data") or [] if isinstance(i.get("price"), int) and not i.get("isOffSale") and keep(i)]
+    return sorted(out, key=lambda i: not i["bundle"])[:6]          # a bundle changes the body itself
+
+
+def pictures(ids, kind="games/icons?universeIds"):
+    """{id: PNG bytes} from Roblox, kept for a week."""
+    folder, out, ask = cache_dir() / re.sub(r"\W", "-", kind), {}, []
+    for i in map(int, ids):
+        f = folder / f"{i}.png"
+        if f.is_file() and time.time() - f.stat().st_mtime < 7 * 86400:
+            out[i] = f.read_bytes()
+        else:
+            ask.append(i)
+    if not ask:
+        return out
+    try:
+        urls = {int(d["targetId"]): d["imageUrl"] for d in _get(f"https://thumbnails.roblox.com/v1/{kind}={','.join(map(str, ask))}&size=150x150&format=Png")["data"] if re.match(r"https://[\w.-]+\.rbxcdn\.com/", str(d.get("imageUrl")))}
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        log.info("pictures: %s", e)
+        return out
+
+    def load(i):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(urls[i], headers={"User-Agent": f"KaliGlass/{__version__}"}), timeout=8) as r:
+                write_atomic(folder / f"{i}.png", data := r.read(500_000))
+            return i, data
+        except OSError as e:
+            log.info("picture %s: %s", i, e)
+            return i, b""
+    with ThreadPoolExecutor(4) as pool:
+        return {**out, **{i: d for i, d in pool.map(load, urls) if d}}
 
 
 @functools.lru_cache(64)
@@ -173,6 +223,18 @@ def playing():
         return None
 
 
+def _wish():
+    return data_dir() / "wish.json"
+
+
+def wished():
+    """True when a link to one exact server or a friend was opened in the last three minutes."""
+    try:
+        return time.time() - json.loads(_wish().read_text("utf-8"))["time"] < 180
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def played(place, ms):
     try:
         g = game(place)
@@ -202,8 +264,8 @@ class Log:
         self.since, self.path, self.at, self.rest, self.joined = since, None, 0, "", []
 
     def look(self):
-        folder = home() / ".var/app/org.vinegarhq.Sober/data/sober/sober_logs"
-        files = [f for f in folder.glob("*.log") if f.is_file() and not f.is_symlink() and f.stat().st_mtime >= self.since] if folder.is_dir() else []
+        folders = home() / ".var/app/org.vinegarhq.Sober/data/sober/sober_logs", home() / ".local/state/mocktail/logs/sessions"
+        files = [f for d in folders if d.is_dir() for f in d.glob("*.log") if f.is_file() and not f.is_symlink() and f.stat().st_mtime >= self.since]
         if not files:
             return self.joined
         new = max(files, key=lambda f: f.stat().st_mtime)
@@ -243,7 +305,7 @@ class Session:
     """One run of Roblox, from the click to closing the game."""
 
     def __init__(self, settings, words=lambda s, *a: s.format(*a)):
-        self.s, self.t, self.sober = settings, words, SoberTarget()
+        self.s, self.t, self.sober = settings, words, runner(settings)
         self.known, self.next = {}, 0            # {game: (time, servers with their city)}
 
     def launch(self, url):
@@ -263,7 +325,7 @@ class Session:
             half = half or (time.time() if new else None)
             alive = self.sober.running()
             up = up or alive
-            if up and not alive or not up and time.time() > self.began + 45:
+            if up and not alive or not up and time.time() > self.began + self.sober.patience:
                 return None
             if not new and meanwhile():
                 up = False
@@ -278,16 +340,16 @@ class Session:
         ms = guess(ip) if ip else None
         return ms, self.t("About {} ms, judged by distance", ms) if ms is not None else ""
 
-    def offers(self, place):
+    def offers(self, place, land=""):
         """Servers with their city, best first. The answer is kept for a minute."""
-        at, rows = self.known.get(place, (0, []))
+        at, rows = self.known.get((place, land), (0, []))
         if time.time() - at > 60:
             try:
-                rows = regions.offers(place, self.s["finder_few"])
+                rows = regions.offers(place, self.s["finder_few"], land)
             except Exception as e:                       # a stranger's service must never keep Roblox from opening
                 log.warning("server cities: %s", e)
                 rows = []
-            self.known[place] = time.time(), rows
+            self.known[place, land] = time.time(), rows
         return rows
 
     def ahead(self, url):
@@ -296,19 +358,24 @@ class Session:
             place = place_of(urllib.request.unquote(url))
         except ValueError:
             return url
-        rows = self.offers(place)
+        land = self.s["finder_country"]
+        rows = self.offers(place, land)
+        if land and not rows and (rows := self.offers(place)):
+            say(self.t("No server of this map has room in {} right now. Taking the nearest one instead.", self.t(regions.NAMES.get(land, land))))
         if not rows:
             return url
         best = rows[0]
         say(self.t("Nearest server with room: {}, {} ms", best["city"], best["ms"]))
         return link(place, best["id"])
 
-    def pick(self, place, ms, tried, want):
-        """The server to try next, or None when nothing better is known."""
+    def pick(self, place, ms, tried, want, abroad=False):
+        """The server to try next, or None when nothing better is known. `abroad`: the one now is not in the country that was asked for."""
+        if abroad and (home_ := next((s["id"] for s in self.offers(place, self.s["finder_country"]) if s["id"] not in tried), None)):
+            return home_
         rows = self.offers(place)
         if rows:
             return next((s["id"] for s in rows if s["id"] not in tried and s["ms"] + GAIN <= ms), None)
-        if ms <= want:
+        if ms <= want and not abroad:
             return None
         few = self.s["finder_few"]
         try:
@@ -318,26 +385,34 @@ class Session:
 
     def find(self, first):
         """Keep the first server when it is good, otherwise hop. `first` is the join Roblox made itself."""
-        want, tried, now = goal(self.s["finder_ping"]), {}, first          # the goal learned before this server counts
+        want, tried, now, land = goal(self.s["finder_ping"]), {}, first, self.s["finder_country"]          # the goal learned before this server counts
         while now:
             job, place, ip = now
             ms, words = self.distance(ip)
             if ms is None:
                 say(self.t("This server tells nothing about its distance. Staying here."))
                 return now
-            tried[job] = ms
+            abroad = bool(land) and not self.inside(ip, land)
+            tried[job] = abroad, ms
             note(job, ms)
             best = min(tried, key=tried.get)
-            pick = None if ms <= (self.s["finder_ping"] or 30) or len(tried) >= TRIES else self.pick(place, tried[best], tried, want)
+            pick = None if not abroad and (land or ms <= (self.s["finder_ping"] or 30)) or len(tried) >= TRIES else self.pick(place, tried[best][1], tried, want, tried[best][0])
             if not pick and best == job:
-                say((self.t("Good server.") if len(tried) == 1 else self.t("This is the best of {} servers.", len(tried))) + " " + words)
+                say((self.t("No server of this map has room in {} right now.", self.t(regions.NAMES.get(land, land))) + " " if abroad else "") + (self.t("Good server.") if len(tried) == 1 else self.t("This is the best of {} servers.", len(tried))) + " " + words)
                 return now
             say(words + ". " + self.t("Trying a better server ({} of {})", min(len(tried) + 1, TRIES), TRIES))
             now = self.hop(place, pick or best)
             if now and now[0] in tried:          # back on the best one
-                say(self.t("This is the best of {} servers.", len(tried)) + " " + self.t("Your ping: {} ms", tried[now[0]]))
+                say(self.t("This is the best of {} servers.", len(tried)) + " " + self.t("Your ping: {} ms", tried[now[0]][1]))
                 return now
         return None
+
+    def inside(self, ip, land):
+        """Whether a server stands in this country. Not known counts as yes, so nobody is moved on a guess."""
+        try:
+            return regions.country_at([math.degrees(v) for v in where(ip)[:2]]) == land
+        except (OSError, ValueError, KeyError, TypeError):
+            return True
 
     def hop(self, place, job):
         """Close Roblox and open it on this server; on any server when that one filled up or closed meanwhile."""
@@ -371,7 +446,7 @@ class Session:
         mode = self.s["finder_watch"]
         if not free or mode == "off" or ms <= (self.s["finder_ping"] or 30):
             return False
-        best = next((s for s in self.offers(j[1]) if s["id"] != j[0] and s["measured"] and s["playing"] is not None and s["ms"] + 2 * GAIN <= ms), None)
+        best = next((s for s in self.offers(j[1], self.s["finder_country"]) if s["id"] != j[0] and s["measured"] and s["playing"] is not None and s["ms"] + 2 * GAIN <= ms), None)
         if not best:
             return False
         words = self.t("Your ping is {} ms. A server in {} has {} ms.", ms, best["city"], best["ms"])
@@ -387,6 +462,8 @@ class Session:
     def play(self, url=""):
         chosen = bool(self.s["finder"] and url and free_choice(url))
         if self.sober.running():                 # Roblox is open already: Sober takes the link, and the run that watches it goes on
+            if url and not chosen:                # a server someone picked: the run that watches must leave it alone
+                write_json(_wish(), {"time": time.time()})
             self.sober.start(self.ahead(url) if chosen else url)
             if self.s["roblox_fullscreen"]:
                 roblox.fullscreen_when_open(20)
@@ -414,7 +491,8 @@ class Session:
                 except (OSError, ValueError, KeyError, IndexError, TypeError):
                     here = j[1]
                 if here != last:                 # a new map; moves inside one game are left alone
-                    free = free if last is None else self.s["finder_every"]
+                    self.s.reload()              # the country may have been changed in the app meanwhile
+                    free = free if last is None else self.s["finder_every"] and not wished()
                     if self.s["finder"] and free:
                         j = self.find(j) or j
                     elif self.s["finder"] and (words := self.distance(j[2])[1]):

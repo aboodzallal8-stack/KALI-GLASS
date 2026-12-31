@@ -201,6 +201,104 @@
    "about_ar": "اجعله false لملء الشاشة الحقيقي عبر Alt+Enter. ليس له تأثير في Sober.",
    "linux": false,
    "start": false
+  },
+  {
+   "name": "FFlagDisablePostFx",
+   "category": "extra",
+   "title": "No screen effects",
+   "title_ar": "بدون مؤثرات شاشة",
+   "about": "Turns off blur, bloom, sun rays and colour effects.",
+   "about_ar": "يطفي الضبابية والتوهج وأشعة الشمس ومؤثرات الألوان.",
+   "linux": true,
+   "start": true
+  },
+  {
+   "name": "FIntRobloxGuiBlurIntensity",
+   "category": "extra",
+   "title": "Blur behind Roblox's menu",
+   "title_ar": "ضبابية خلف قائمة روبلوكس",
+   "about": "0 keeps the game sharp while the menu is open.",
+   "about_ar": "0 يخلي اللعبة واضحة والقائمة مفتوحة.",
+   "linux": true,
+   "start": 0,
+   "min": 0,
+   "max": 10
+  },
+  {
+   "name": "FIntRenderShadowIntensity",
+   "category": "extra",
+   "title": "Shadow strength",
+   "title_ar": "قوة الظلال",
+   "about": "0 takes shadows out.",
+   "about_ar": "0 يشيل الظلال.",
+   "linux": true,
+   "start": 0,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "name": "FIntTerrainArraySliceSize",
+   "category": "extra",
+   "title": "Ground texture size",
+   "title_ar": "حجم خامات الأرض",
+   "about": "0 makes the ground plain and light to draw.",
+   "about_ar": "0 يخلي الأرض سادة وخفيفة.",
+   "linux": true,
+   "start": 0,
+   "min": 0,
+   "max": 64
+  },
+  {
+   "name": "FFlagDebugDisplayFPS",
+   "category": "extra",
+   "title": "Frame counter",
+   "title_ar": "عداد الفريمات",
+   "about": "Roblox's own small counter in the corner.",
+   "about_ar": "عداد صغير من روبلوكس نفسه في الزاوية.",
+   "linux": true,
+   "start": true
+  },
+  {
+   "name": "DFFlagDebugRenderForceTechnologyVoxel",
+   "category": "extra",
+   "title": "Simple lighting",
+   "title_ar": "إضاءة بسيطة",
+   "about": "The oldest and lightest lighting in every map.",
+   "about_ar": "أقدم وأخف إضاءة في كل الخرائط.",
+   "linux": true,
+   "start": true
+  },
+  {
+   "name": "FFlagDebugForceFutureIsBrightPhase2",
+   "category": "extra",
+   "title": "ShadowMap lighting",
+   "title_ar": "إضاءة ShadowMap",
+   "about": "Clear shadows in every map.",
+   "about_ar": "ظلال واضحة في كل الخرائط.",
+   "linux": true,
+   "start": true
+  },
+  {
+   "name": "FFlagDebugForceFutureIsBrightPhase3",
+   "category": "extra",
+   "title": "Future lighting",
+   "title_ar": "إضاءة Future",
+   "about": "The best lighting in every map. Heavy.",
+   "about_ar": "أجمل إضاءة في كل الخرائط. ثقيلة.",
+   "linux": true,
+   "start": true
+  },
+  {
+   "name": "FIntFontSizePadding",
+   "category": "extra",
+   "title": "Bigger text",
+   "title_ar": "خط أكبر",
+   "about": "Makes the text of Roblox's menus bigger, step by step.",
+   "about_ar": "يكبّر خط قوائم روبلوكس بالتدريج.",
+   "linux": true,
+   "start": 2,
+   "min": 1,
+   "max": 6
   }
  ]
 }

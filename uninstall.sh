@@ -10,7 +10,10 @@ fi
 if [ -x "$HOME/.local/bin/kali-glass" ] && [ -e "$share/kali-glass/panel-before-glass.json" ]; then
     "$HOME/.local/bin/kali-glass" --shell-off || true
 fi
-rm -f "$conf/autostart/kali-glass-shell.desktop"
+rm -f "$conf/autostart/kali-glass-shell.desktop" "$conf/autostart/kali-glass-screen.desktop"
+if command -v xfconf-query >/dev/null && xfconf-query -c xfce4-keyboard-shortcuts -p '/commands/custom/<Super>space' 2>/dev/null | grep -q -- '--quick$'; then
+    xfconf-query -c xfce4-keyboard-shortcuts -p '/commands/custom/<Super>space' -r
+fi
 if grep -qs "X-KaliGlass=true" "$share/applications/org.vinegarhq.Sober.desktop"; then
     rm -f "$share/applications/org.vinegarhq.Sober.desktop"      # Sober's own menu entry shows again
 fi

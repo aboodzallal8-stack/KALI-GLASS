@@ -1,5 +1,7 @@
 """Server finder, avatar looks and the login screen. Sober, the network and root are stand-ins; the rest is the real code."""
+import json
 import os
+import struct
 import subprocess
 import time
 import urllib.parse
@@ -60,7 +62,7 @@ i=0; while [ $i -lt 300 ]; do sleep .1; i=$((i+1)); done
     monkeypatch.setenv("PATH", f"{bin_}:{os.environ['PATH']}")
     monkeypatch.setattr(servers, "say", lambda s: said.append(s))
     monkeypatch.setattr(servers, "guess", lambda ip: None)
-    monkeypatch.setattr(regions, "offers", lambda place, few=False: [])                  # the cities cannot be asked
+    monkeypatch.setattr(regions, "offers", lambda place, few=False, land="": [])                  # the cities cannot be asked
     monkeypatch.setattr(servers, "game", lambda place: {"id": place // 10, "name": f"Game {place}", "root": place})
     monkeypatch.setattr(servers.roblox, "full_power", lambda: None)
     monkeypatch.setattr(servers.perf, "power", lambda: (None, [], ""))
@@ -76,7 +78,7 @@ i=0; while [ $i -lt 300 ]; do sleep .1; i=$((i+1)); done
 
 def world(monkeypatch, pings, listed=(B, C, D)):
     monkeypatch.setattr(servers, "ping", lambda ip: pings["abcd"[int(ip[-1]) - 1]])
-    monkeypatch.setattr(servers, "public", lambda place, few=False: [{"id": j, "playing": 1, "maxPlayers": 9, "fps": 60, "ping": 50 + i} for i, j in enumerate(listed)])
+    monkeypatch.setattr(servers, "public", lambda place, few=False, land="": [{"id": j, "playing": 1, "maxPlayers": 9, "fps": 60, "ping": 50 + i} for i, j in enumerate(listed)])
 
 
 def first(session):
@@ -333,7 +335,7 @@ def rows(*what):
 
 
 def test_the_link_opens_on_the_best_server_and_a_near_first_one_is_left_for_a_nearer(sober, monkeypatch):
-    monkeypatch.setattr(regions, "offers", lambda place, few=False: rows((C, "Doha", 20), (B, "Mumbai", 60)))
+    monkeypatch.setattr(regions, "offers", lambda place, few=False, land="": rows((C, "Doha", 20), (B, "Mumbai", 60)))
     assert sober.ahead(PLAY.format("RequestGame", "")).endswith(f"placeId=142823291&gameInstanceId={C}")
     world(monkeypatch, {"a": 80, "c": 21})
     assert sober.find(first(sober))[0] == C and len(sober.links()) == 1
@@ -342,7 +344,7 @@ def test_the_link_opens_on_the_best_server_and_a_near_first_one_is_left_for_a_ne
 
 def test_a_website_link_goes_straight_to_the_best_server(sober, monkeypatch):
     import threading
-    monkeypatch.setattr(regions, "offers", lambda place, few=False: rows((C, "Doha", 20)))
+    monkeypatch.setattr(regions, "offers", lambda place, few=False, land="": rows((C, "Doha", 20)))
     monkeypatch.setattr(servers, "where", lambda ip="": (.4, .9, "Doha"))
     world(monkeypatch, {"c": 21})
     th = threading.Thread(target=sober.play, args=(PLAY.format("RequestGame", ""),))
@@ -357,7 +359,7 @@ def test_a_website_link_goes_straight_to_the_best_server(sober, monkeypatch):
 
 
 def test_a_better_server_while_playing(sober, monkeypatch):
-    monkeypatch.setattr(regions, "offers", lambda place, few=False: rows((C, "Doha", 20)))
+    monkeypatch.setattr(regions, "offers", lambda place, few=False, land="": rows((C, "Doha", 20)))
     monkeypatch.setattr(sober, "note_playing", lambda *a: None)
     world(monkeypatch, {"a": 90})
     j, asked = first(sober), []
@@ -419,3 +421,156 @@ def test_the_earth_is_closed_from_every_side(app):
         p.end()
         c = img.pixelColor(100, 100)
         assert (c.green() > c.blue()) == green, (lat, lon, c.name())
+
+
+# ---------------------------------------------------------------- 1.5: country, search, sky, wallpaper, settings
+def counted(monkeypatch, n):
+    monkeypatch.setattr(regions, "counts", lambda place: n if place != regions.BIG else {"Frankfurt am Main": 9, "Mumbai": 9, "Singapore": 9})
+
+
+def test_a_country_is_kept_and_an_empty_city_is_never_the_nearest(home, monkeypatch):
+    globe_world(monkeypatch, {"128.116.44.33": 95, "128.116.50.33": 60}, {A: 3, B: 11, D: 2})
+    counted(monkeypatch, None)
+    rows, _ = regions.table()
+    assert rows[0]["city"] == "Mumbai" and next(r for r in rows if r["city"] == "Doha")["n"] == 0          # Roblox lists it, but runs nothing there
+    counted(monkeypatch, {"Frankfurt am Main": 40, "Mumbai": 7})
+    assert [(k, n) for k, _, n in regions.lands(regions.table(1)[0])][:2] == [("IN", 7), ("DE", 40)] and regions.lands(regions.table(1)[0])[-1][2] == 0
+    assert {s["id"] for s in regions.offers(1, land="DE")} == {A} and regions.offers(1, land="QA") == []
+    assert regions.country_at((25.3, 51.5)) == "QA" and set(regions.NAMES) == {c["country"] for c in regions.shipped()}
+
+
+def test_the_finder_goes_on_until_the_country_is_right(sober, monkeypatch):
+    monkeypatch.setattr(regions, "offers", lambda place, few=False, land="": rows((C, "Mumbai", 60)) if land == "IN" else [] if land else rows((B, "Paris", 20)))
+    monkeypatch.setattr(sober, "inside", lambda ip, land: ip.endswith(".3"))
+    world(monkeypatch, {"a": 20, "b": 20, "c": 60})
+    sober.s["finder_country"] = "IN"
+    assert sober.ahead(PLAY.format("RequestGame", "")).endswith(C)
+    assert sober.find(first(sober))[0] == C                       # 60 ms in the right country beats 20 ms in the wrong one
+    sober.s["finder_country"], said = "QA", []
+    monkeypatch.setattr(servers, "say", said.append)
+    assert sober.ahead(PLAY.format("RequestGame", "")).endswith(B) and "Qatar" in said[0]       # nothing there: said, not silent
+
+
+def test_a_server_picked_by_hand_is_left_alone(sober, monkeypatch):
+    assert not servers.wished()
+    monkeypatch.setattr(sober.sober, "running", lambda: True)
+    monkeypatch.setattr(sober.sober, "start", lambda url="": None)
+    monkeypatch.setitem(sober.s, "roblox_fullscreen", False)
+    sober.play(servers.link(1234, C))
+    assert servers.wished()
+
+
+def test_search_and_shop_answers(monkeypatch):
+    game = {"universeId": 66, "rootPlaceId": 142823291, "name": "Murder Mystery 2", "playerCount": 5, "creatorName": "N"}
+    monkeypatch.setattr(servers, "_get", lambda url: {"searchResults": [{"contentGroupType": "Game", "contents": [game, {**game, "isSponsored": True}]}, {"contentGroupType": "User", "contents": [{}]}]})
+    assert servers.search("murder & 2") == [{"id": 66, "name": "Murder Mystery 2", "place": 142823291, "players": 5, "by": "N"}]
+    thing = {"id": 5, "itemType": "Asset", "assetType": 8, "name": "Headless Head", "price": 95}
+    monkeypatch.setattr(servers, "_get", lambda url: {"data": [thing, {**thing, "price": None}, {**thing, "isOffSale": True}, {**thing, "id": 6, "itemType": "Bundle", "bundleType": 4}]})
+    assert [(i["id"], i["bundle"]) for i in servers.shop("x", lambda i: True)] == [(6, True), (5, False)]
+
+
+def test_pictures_come_only_from_roblox(home, monkeypatch):
+    monkeypatch.setattr(servers, "_get", lambda url: {"data": [{"targetId": 1, "imageUrl": "https://evil.example/rbxcdn.com/x"}, {"targetId": 2, "imageUrl": "file:///etc/passwd"}]})
+    assert servers.pictures([1, 2]) == {}
+
+
+def test_settings_keep_what_others_saved(home):
+    from kaliglass.core.settings import Settings
+    a, b = Settings(), Settings()
+    a.put("finder_country", "QA")
+    b.put("roblox_fps", 144)                                       # another process, started before
+    f = json.loads(a.path.read_text())
+    a.path.write_text(json.dumps({**f, "from_the_future": 1}))     # a newer version ran here once
+    b.put("finder_few", True)
+    f = json.loads(a.path.read_text())
+    assert (f["finder_country"], f["roblox_fps"], f["finder_few"], f["from_the_future"]) == ("QA", 144, True, 1)
+
+
+def ktx(w, h, steps):
+    out, data = struct.pack("<12s13I", b"\xabKTX 11\xbb\r\n\x1a\n", 0x04030201, 0, 1, 0, 0x8D64, 0x1907, w, h, 0, 0, 1, steps, 8) + b"extra..!", 0
+    for k in range(steps):
+        n = max(1, (w >> k) + 3 >> 2) * max(1, (h >> k) + 3 >> 2) * 8
+        out += struct.pack("<I", n) + bytes(n)
+    return out
+
+
+def test_sky_is_packed_like_roblox_packs_it(home, app):
+    from kaliglass.core import looks, sky
+    from PySide6.QtGui import QColor, QImage
+    plain = QImage(64, 64, QImage.Format_RGB32)
+    plain.fill(QColor(200, 100, 50))
+    own = ktx(64, 64, 7)
+    got = sky.like(own, plain)
+    assert len(got) == len(own) and got[:72] == own[:72] and got != own
+    r, g, b = ((got[76] >> 3) * 255 // 31, (got[77] >> 3) * 255 // 31, (got[78] >> 3) * 255 // 31)
+    assert abs(r - 200) < 9 and abs(g - 100) < 9 and abs(b - 50) < 9
+    dds = b"DDS " + struct.pack("<7I", 124, 0, 64, 64, 0, 0, 1) + bytes(52) + b"DXT1" + bytes(40) + bytes(16 * 16 * 8)
+    assert len(dds) == 128 + 2048 and len(sky.like(dds, plain)) == len(dds)
+    with pytest.raises(ValueError):
+        sky.like(b"something new", plain)
+
+    apk = home / ".var/app/org.vinegarhq.Sober/data/sober/packages/x/com.roblox.client/base.apk"
+    apk.parent.mkdir(parents=True)
+    with zipfile.ZipFile(apk, "w") as z:
+        for side in sky.FACES:
+            z.writestr(f"assets/android/textures/sky/sky512_{side}.tex", ktx(16, 16, 1))
+    folder = looks.overlay() / "android/textures/sky"
+    sky.put("nebula")
+    assert sky.now()["sky"] == "nebula" and len(list(folder.glob("*.tex"))) == 6
+    sky.put("sunset")
+    sky.put("")
+    assert not list(folder.glob("*.tex")) and sky.now() == {}
+    (folder / "sky512_up.tex").write_bytes(b"someone else's")
+    with pytest.raises(ValueError):
+        sky.put("stars")
+    assert (folder / "sky512_up.tex").read_bytes() == b"someone else's"
+
+
+def test_wallpaper_comes_back_at_login(home, monkeypatch):
+    from kaliglass.core.settings import Settings
+    pic, mine = home / "a.png", home / "mine.png"
+    pic.touch(), mine.touch()
+    Settings().put("wallpaper_on", [str(pic), "zoom"])
+    display.at_login()
+    assert "--screen" in display._login().read_text()
+    shown = {}
+
+    class Desk:
+        refresh = lambda self: None
+        current_wallpaper = lambda self, n, exact: (shown.get(n, ""), 5)
+
+        def set_wallpaper(self, path, mode, names):
+            shown.update(dict.fromkeys(names, path))
+            return True, ""
+    monkeypatch.setattr(display.time, "sleep", lambda s: None)
+    monkeypatch.setattr(display, "painter_running", lambda: True)
+    monkeypatch.setattr(display, "screens", lambda: ([{"name": "DP-4", "current": 1}, {"name": "HDMI-0", "current": 1}], ""))
+    assert display.bring_back_wallpaper(Desk()) and shown == {"DP-4": str(pic), "HDMI-0": str(pic)}
+    shown["DP-4"] = str(mine)                                      # chosen by hand in XFCE
+    display.bring_back_wallpaper(Desk())
+    assert shown["DP-4"] == str(mine)
+    Settings().put("wallpaper_on", None)
+    display.at_login()
+    assert not display._login().exists()
+
+
+def test_masterstrap_gets_the_link_and_a_missing_one_falls_back(home, monkeypatch):
+    s = {"runner": "masterstrap"}
+    monkeypatch.setattr(ff.shutil, "which", lambda n: None)
+    assert ff.runner(s).id == "sober"
+    exe = home / ".local/bin/masterstrap"
+    exe.parent.mkdir(parents=True)
+    exe.write_text(f'#!/bin/sh\necho "$1" > {home}/got\n')
+    exe.chmod(0o755)
+    ff.runner(s).start("roblox://experiences/start?placeId=5")
+    end = time.time() + 5
+    while not (home / "got").exists() and time.time() < end:
+        time.sleep(.05)
+    time.sleep(.1)
+    assert (home / "got").read_text().strip() == "roblox://experiences/start?placeId=5"
+
+
+def test_sums():
+    from kaliglass.core import quick
+    assert quick.total("12*(3+4)") == "84" and quick.total("10/4") == "2.5"
+    assert [quick.total(x) for x in ("5", "9**9**9", "1/0", "__import__('os')", "2024-")] == [None] * 5

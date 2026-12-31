@@ -6,7 +6,7 @@ from PySide6.QtCore import Property, QEasingCurve, QObject, QPoint, QPropertyAni
 from PySide6.QtGui import QKeySequence, QLinearGradient, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (QApplication, QCompleter, QFrame, QHBoxLayout, QLineEdit, QMainWindow, QScrollArea, QStackedWidget, QVBoxLayout)
 
-from ..core import backup, desktop, effects, fastflags, shellctl, themes, update, wallpaper
+from ..core import backup, desktop, display, effects, fastflags, shellctl, themes, update, wallpaper
 from ..core.settings import Settings
 from ..core.util import log
 from . import i18n
@@ -180,6 +180,9 @@ class Context(QObject):
 
     def after_restore(self, app):
         self.backend.refresh()
+        keep = self.settings["wallpaper_on"]
+        if keep and self.backend.id == "xfce" and self.backend.current_wallpaper("")[0] != keep[0]:
+            self.settings.put("wallpaper_on", None)          # the restored picture is the wish now
         if app:
             self.settings.reload()
             self.themes = themes.load_all()
@@ -188,13 +191,21 @@ class Context(QObject):
             self.rebuild("backup")
         self.backupsChanged.emit()
 
+    def put_wallpaper(self, path, mode, names):
+        """On the desktop now, and written down so it is there again after the next login."""
+        ok, why = self.backend.set_wallpaper(str(path), mode, names)
+        if ok:
+            self.settings.put("wallpaper_on", [str(path), mode])
+            display.at_login()
+        return ok, why
+
     def set_wallpaper(self, make, mode, btn=None):
         names = screens()
 
         def go():
             path = make()
             backup.create(self.backend, "Before changing the wallpaper", auto=True, keep=self.settings["auto_backups"])
-            return self.backend.set_wallpaper(str(path), mode, names)
+            return self.put_wallpaper(wallpaper.at_home(path), mode, names)
 
         def done(r, err):
             if btn:
@@ -216,7 +227,7 @@ class Context(QObject):
             backup.create(self.backend, "Before applying a theme", auto=True, keep=self.settings["auto_backups"])
             bad = self.backend.apply_theme(th, parts) if set(parts) - {"wallpaper"} else []
             if "wallpaper" in parts:
-                ok, why = self.backend.set_wallpaper(str(wallpaper.export(th, *size, th.wallpaper, th.seed)), "zoom", names)
+                ok, why = self.put_wallpaper(wallpaper.export(th, *size, th.wallpaper, th.seed), "zoom", names)
                 bad += [] if ok else [why]
             return bad
 

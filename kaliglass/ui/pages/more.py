@@ -5,16 +5,9 @@ from PySide6.QtWidgets import QCheckBox, QDialog, QGridLayout, QLabel, QLineEdit
 
 from ...core import clean, display, live, login, roblox, shellctl
 from ...core.perf import human
-from ..glass import Combo, Glass, Page, SliderRow, Spin, State, Toggle, button, column, confirm, empty, label, later, row
+from ..glass import line, Combo, Glass, Page, SliderRow, Spin, State, Toggle, button, column, confirm, empty, label, later, row
 from ..i18n import lang, t
 from .look import screen_size
-
-
-def line(text, w, help="", gap=16):
-    r = row(column(label(text), *([label(help, "sub")] if help else [])), w, gap=gap)
-    r.setStretch(0, 1)
-    w.setAccessibleName(text)
-    return r
 
 
 class ShellPage(Page):
@@ -40,7 +33,8 @@ class ShellPage(Page):
                                ("lyrics", "Words of the song", "Shows the words in time with the music. The song's name goes to lrclib.net, a free library, to find them."),
                                ("weather", "Clock and weather card", "Appears once you save your city below. Drag the cards anywhere you like."),
                                ("vitals", "Computer card", "Processor, graphics card and memory, with their heat."),
-                               ("earth", "Earth card", "The Earth with the Roblox server you are on, or the nearest one, and your ping to it.")):
+                               ("earth", "Earth card", "The Earth with the Roblox server you are on, or the nearest one, and your ping to it."),
+                               ("quick", "Quick panel", "Super + Space: search programs, Roblox maps and settings, do sums, change the volume, night colours, quiet time, lock.")):
             self.parts[k] = w = Toggle(self.o[k])
             w.clicked.connect(lambda on, k=k: self.part(k, on))
             parts.add(line(t(name), w, t(about)))

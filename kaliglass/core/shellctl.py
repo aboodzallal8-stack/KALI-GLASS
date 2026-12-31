@@ -2,6 +2,7 @@
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -14,7 +15,7 @@ from .desktop import compositor_running, session_type
 from .util import config_dir, config_home, data_dir, log, write_atomic, write_json
 
 T = lambda s: s
-DEFAULTS = {"panel": True, "dock": True, "media": True, "weather": True, "vitals": True, "earth": True, "lyrics": True, "city": "", "lat": 0.0, "lon": 0.0, "tint": 14, "frost": 1}
+DEFAULTS = {"panel": True, "dock": True, "media": True, "weather": True, "vitals": True, "earth": True, "quick": True, "lyrics": True, "city": "", "lat": 0.0, "lon": 0.0, "tint": 14, "frost": 1}
 
 
 def options_file():
@@ -46,7 +47,7 @@ def save(**changes):
 
 
 def state():
-    return _read(state_file(), {"pins": [], "seeded": False, "pos": {}})
+    return _read(state_file(), {"pins": [], "seeded": False, "pos": {}, "night": False})
 
 
 def save_state(**changes):
@@ -109,6 +110,7 @@ def _end():
 
 def stop():
     _end()
+    set_key(False)
     return panel.undo()
 
 
@@ -123,6 +125,31 @@ def renew(backend):
         log.info("restarting the glass shell with this version")
         _end()
         return start(backend)[0]
+    return False
+
+
+KEY = "/commands/custom/<Super>space"
+
+
+def set_key(on):
+    """Super + Space opens the quick panel. A shortcut that is already in use is left alone. Returns whether the key is ours."""
+    from .util import run
+    mine = " ".join(command("--quick"))
+    ok, now = run("xfconf-query", "-c", "xfce4-keyboard-shortcuts", "-p", KEY)
+    if ok and now.strip() and not now.strip().endswith("--quick"):
+        return False
+    if on and now.strip() != mine:
+        return run("xfconf-query", "-c", "xfce4-keyboard-shortcuts", "-p", KEY, "-n", "-t", "string", "-s", mine)[0]
+    if not on and ok:
+        run("xfconf-query", "-c", "xfce4-keyboard-shortcuts", "-p", KEY, "-r")
+    return on
+
+
+def quick():
+    """Ask the running shell to open its quick panel."""
+    for p in processes():
+        p.send_signal(signal.SIGUSR1)
+        return True
     return False
 
 

@@ -327,11 +327,11 @@ class Xfce(Backend):
             st[f"xfce4-panel:/panels/panel-{pid}/background-rgba"] = self._array("xfce4-panel", f"/panels/panel-{pid}/background-rgba") or None
         return st
 
-    def current_wallpaper(self, monitor):
-        """(path, XFCE layout number) on one monitor, as shown on the first workspace."""
+    def current_wallpaper(self, monitor, exact=False):
+        """(path, XFCE layout number) on one monitor, as shown on the first workspace. `exact`: nothing when this monitor has none of its own."""
         d = self._channel("xfce4-desktop")
         found = [k for k in d if re.match(r"/backdrop/screen\d+/monitor", k) and k.endswith("/workspace0/last-image")]
-        k = next((k for k in found if f"/monitor{monitor}/" in k), found[0] if found else None)
+        k = next((k for k in found if f"/monitor{monitor}/" in k), found[0] if found and not exact else None)
         if not k:
             return "", 5
         style = d.get(k.rsplit("/", 1)[0] + "/image-style", "5")
