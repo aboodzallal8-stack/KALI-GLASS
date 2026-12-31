@@ -1,0 +1,19 @@
+{
+  "id": "frost",
+  "name": "Frost",
+  "name_ar": "الصقيع",
+  "mode": "light",
+  "accent": "#1766b8",
+  "accent2": "#0f8a8a",
+  "backdrop": [
+    "#eaf3fa",
+    "#b9d7ec",
+    "#8fb8dc",
+    "#ffffff"
+  ],
+  "tint": "#f7fbfe",
+  "opacity": 60,
+  "radius": 22,
+  "wallpaper": "rings",
+  "seed": 9
+}

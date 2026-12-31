@@ -1,0 +1,19 @@
+{
+  "id": "first-light",
+  "name": "First Light",
+  "name_ar": "أول الضوء",
+  "mode": "light",
+  "accent": "#8a4bb5",
+  "accent2": "#c2571a",
+  "backdrop": [
+    "#fdf1e4",
+    "#f7c9a8",
+    "#d9b3e0",
+    "#fff9f0"
+  ],
+  "tint": "#fffbf7",
+  "opacity": 62,
+  "radius": 24,
+  "wallpaper": "dunes",
+  "seed": 6
+}

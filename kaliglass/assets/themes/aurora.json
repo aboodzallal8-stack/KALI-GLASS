@@ -1,0 +1,19 @@
+{
+  "id": "aurora",
+  "name": "Aurora",
+  "name_ar": "الشفق",
+  "mode": "dark",
+  "accent": "#6fe3a5",
+  "accent2": "#b79bff",
+  "backdrop": [
+    "#061018",
+    "#0e3b3a",
+    "#2f8f6b",
+    "#7a5bd0"
+  ],
+  "tint": "#0b1a20",
+  "opacity": 58,
+  "radius": 18,
+  "wallpaper": "aurora",
+  "seed": 3
+}

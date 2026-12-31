@@ -1,0 +1,19 @@
+{
+  "id": "night-orchid",
+  "name": "Night Orchid",
+  "name_ar": "أوركيد الليل",
+  "mode": "dark",
+  "accent": "#d59bff",
+  "accent2": "#7ad0ff",
+  "backdrop": [
+    "#0e0820",
+    "#33195e",
+    "#7a3fb0",
+    "#e08fd0"
+  ],
+  "tint": "#170f2b",
+  "opacity": 58,
+  "radius": 22,
+  "wallpaper": "mesh",
+  "seed": 8
+}

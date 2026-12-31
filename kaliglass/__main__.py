@@ -1,0 +1,89 @@
+import argparse
+import os
+import signal
+import sys
+
+from . import __version__
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="kali-glass", description="Liquid Glass desktop customization for Kali Linux")
+    ap.add_argument("--version", action="version", version=f"KALI GLASS {__version__}")
+    ap.add_argument("--page", help="open on this page, for example: themes, flags, backup")
+    ap.add_argument("--check", action="store_true", help="build every page without showing a window, then exit")
+    ap.add_argument("--safe", action="store_true", help="use the version that was installed, not one fetched by the updater")
+    ap.add_argument("--shell", action="store_true", help="run the glass panel, dock and desktop cards")
+    ap.add_argument("--shell-off", action="store_true", help="stop the glass shell and put the XFCE panel back")
+    a = ap.parse_args()
+    if not os.environ.pop("KALIGLASS_COPY", None) and not a.safe:      # popped, so programs started from here do not inherit it
+        from .core import update
+        update.hand_over(sys.argv[1:])         # does not come back when a newer copy exists
+    if a.shell_off:
+        from .core import shellctl
+        shellctl.set_autostart(False)
+        ok, why = shellctl.stop()
+        print("The panel is back as it was." if ok else why)
+        return 0 if ok else 1
+    if a.shell:
+        from .core.util import setup_logging
+        from .ui import shell
+        setup_logging()
+        return shell.main()
+    if a.check:
+        os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    elif not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        sys.exit("KALI GLASS needs a graphical session. Start it from your desktop, not from a text console.")
+    elif os.geteuid() == 0:
+        print("Running as root: changes apply to root's desktop, not to your own user's.", file=sys.stderr)
+    from .core.util import ASSETS, log, setup_logging
+    setup_logging()
+    try:
+        from PySide6.QtCore import Qt, QTimer
+        from PySide6.QtGui import QIcon
+        from PySide6.QtWidgets import QApplication
+    except ImportError as e:
+        sys.exit(f"PySide6 is missing or broken ({e}). Run install.sh again, or: sudo apt install python3-pyside6.qtwidgets python3-pyside6.qtsvg")
+    from .ui.glass import D, load_fonts
+    from .ui.i18n import lang
+    from .ui.window import PAGES, Context, Window
+
+    app = QApplication(["kali-glass"])     # also becomes the window class that the menu entry matches
+    app.setApplicationName("kali-glass")
+    app.setApplicationDisplayName("KALI GLASS")
+    app.setDesktopFileName("kali-glass")
+    app.setWindowIcon(QIcon(str(ASSETS / "kali-glass.svg")))
+    app.setStyle("Fusion")
+    load_fonts()
+
+    def crash(kind, value, tb):
+        log.error("unexpected error", exc_info=(kind, value, tb))
+        if ctx and ctx.window:
+            ctx.toast(f"{kind.__name__}: {value}", "no")
+    ctx = None
+    sys.excepthook = crash
+    ctx = Context()
+    app.setLayoutDirection(Qt.RightToLeft if lang() == "ar" else Qt.LeftToRight)
+    app.setStyleSheet(D.qss())
+    win = Window(ctx)
+    keys = [e[0] for e in PAGES if e]
+    if a.check:
+        for k in keys:
+            win.open(k)
+        print(f"KALI GLASS {__version__}: {len(keys)} pages built, desktop: {ctx.backend.name}")
+        return 0
+    if a.page in keys:
+        win.open(a.page)
+    win.show()
+    if ctx.settings["auto_update"]:
+        QTimer.singleShot(4000, lambda: ctx.update_now(quiet=True))
+        again = QTimer(interval=6 * 3600 * 1000, timeout=lambda: ctx.update_now(quiet=True))
+        again.start()
+    log.info("KALI GLASS %s started", __version__)
+    signal.signal(signal.SIGINT, lambda *_: app.quit())
+    tick = QTimer(timeout=lambda: None)   # lets Python notice Ctrl+C
+    tick.start(500)
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

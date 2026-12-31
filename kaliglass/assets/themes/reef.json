@@ -1,0 +1,19 @@
+{
+  "id": "reef",
+  "name": "Reef",
+  "name_ar": "الشعاب",
+  "mode": "light",
+  "accent": "#b93f28",
+  "accent2": "#0c7f86",
+  "backdrop": [
+    "#e6f6f4",
+    "#9fdcd6",
+    "#ffb9a3",
+    "#fdf4ec"
+  ],
+  "tint": "#f8fcfb",
+  "opacity": 62,
+  "radius": 22,
+  "wallpaper": "mesh",
+  "seed": 4
+}

@@ -1,0 +1,19 @@
+{
+  "id": "graphite",
+  "name": "Graphite",
+  "name_ar": "الجرافيت",
+  "mode": "dark",
+  "accent": "#d5dce6",
+  "accent2": "#8fa3bd",
+  "backdrop": [
+    "#14161a",
+    "#2b3038",
+    "#525c69",
+    "#a3afbd"
+  ],
+  "tint": "#1a1d22",
+  "opacity": 62,
+  "radius": 14,
+  "wallpaper": "ribbons",
+  "seed": 21
+}

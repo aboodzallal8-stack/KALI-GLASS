@@ -1,0 +1,206 @@
+{
+ "source": "Roblox FastFlag allowlist as documented by Sober (vinegarhq.org)",
+ "checked": "2026-12-31",
+ "flags": [
+  {
+   "name": "DFIntDebugFRMQualityLevelOverride",
+   "category": "quality",
+   "title": "Graphics level",
+   "title_ar": "مستوى الرسوميات",
+   "about": "Locks the graphics level. Render distance follows it, and the in-game slider stops working.",
+   "about_ar": "يثبّت مستوى الرسوميات. مسافة العرض تتبعه، وشريط الجودة داخل اللعبة يتوقف عن العمل.",
+   "linux": true,
+   "start": 10,
+   "min": 0,
+   "max": 21
+  },
+  {
+   "name": "DFFlagTextureQualityOverrideEnabled",
+   "category": "quality",
+   "title": "Use my texture quality",
+   "title_ar": "استخدام جودة خامات مخصصة",
+   "about": "Switches on your own texture quality. Set the level with the flag below.",
+   "about_ar": "يفعّل جودة الخامات التي تختارها. حدّد المستوى من الإعداد التالي.",
+   "linux": true,
+   "start": true
+  },
+  {
+   "name": "DFIntTextureQualityOverride",
+   "category": "quality",
+   "title": "Texture quality",
+   "title_ar": "جودة الخامات",
+   "about": "Texture quality from 0 (lowest) to 3 (highest). Needs the switch above.",
+   "about_ar": "جودة الخامات من 0 (الأقل) إلى 3 (الأعلى). يحتاج إلى تفعيل الإعداد السابق.",
+   "linux": true,
+   "start": 2,
+   "min": 0,
+   "max": 3
+  },
+  {
+   "name": "FIntDebugForceMSAASamples",
+   "category": "quality",
+   "title": "Edge smoothing (MSAA)",
+   "title_ar": "تنعيم الحواف (MSAA)",
+   "about": "Smooths jagged edges. Use 1, 2 or 4; higher needs more graphics power.",
+   "about_ar": "ينعّم الحواف المتعرجة. استخدم 1 أو 2 أو 4، والأعلى يحتاج قوة رسومية أكبر.",
+   "linux": true,
+   "start": 4,
+   "min": 1,
+   "max": 4
+  },
+  {
+   "name": "DFFlagDebugPauseVoxelizer",
+   "category": "lighting",
+   "title": "Pause voxel lighting",
+   "title_ar": "إيقاف الإضاءة المكعبة",
+   "about": "Stops voxel lighting updates. Shadows and light look flatter, and weak processors get relief.",
+   "about_ar": "يوقف تحديث الإضاءة المكعبة. تصبح الظلال والإضاءة أبسط ويخف الضغط على المعالج الضعيف.",
+   "linux": true,
+   "start": true
+  },
+  {
+   "name": "FFlagDebugSkyGray",
+   "category": "lighting",
+   "title": "Gray sky",
+   "title_ar": "سماء رمادية",
+   "about": "Replaces the sky with plain gray and removes the stars.",
+   "about_ar": "يستبدل السماء بلون رمادي ويزيل النجوم.",
+   "linux": true,
+   "start": true
+  },
+  {
+   "name": "FIntFRMMaxGrassDistance",
+   "category": "grass",
+   "title": "Farthest grass",
+   "title_ar": "أبعد عشب",
+   "about": "How far away grass is still drawn, in studs. 0 removes it.",
+   "about_ar": "أبعد مسافة يظهر فيها العشب. القيمة 0 تزيله.",
+   "linux": true,
+   "start": 0,
+   "min": 0,
+   "max": 1000
+  },
+  {
+   "name": "FIntFRMMinGrassDistance",
+   "category": "grass",
+   "title": "Nearest grass",
+   "title_ar": "أقرب عشب",
+   "about": "Grass closer than this is always drawn, in studs.",
+   "about_ar": "العشب الأقرب من هذه المسافة يُرسم دائمًا.",
+   "linux": true,
+   "start": 0,
+   "min": 0,
+   "max": 1000
+  },
+  {
+   "name": "FIntGrassMovementReducedMotionFactor",
+   "category": "grass",
+   "title": "Grass movement",
+   "title_ar": "حركة العشب",
+   "about": "Calms the grass waving in the wind.",
+   "about_ar": "يهدّئ حركة العشب مع الريح.",
+   "linux": true,
+   "start": 0,
+   "min": 0,
+   "max": 1000
+  },
+  {
+   "name": "DFIntCSGLevelOfDetailSwitchingDistance",
+   "category": "geometry",
+   "title": "Model detail distance",
+   "title_ar": "مسافة تفاصيل المجسمات",
+   "about": "Distance at which complex models switch to simpler shapes.",
+   "about_ar": "المسافة التي تتحول عندها المجسمات المعقدة إلى أشكال أبسط.",
+   "linux": true,
+   "start": 250,
+   "min": 0,
+   "max": 1000
+  },
+  {
+   "name": "DFIntCSGLevelOfDetailSwitchingDistanceL12",
+   "category": "geometry",
+   "title": "Model detail, levels 1 to 2",
+   "title_ar": "تفاصيل المجسمات، المستويات 1 إلى 2",
+   "about": "The same distance for graphics levels 1 to 2.",
+   "about_ar": "المسافة نفسها لمستويات الرسوميات 1 إلى 2.",
+   "linux": true,
+   "start": 250,
+   "min": 0,
+   "max": 1000
+  },
+  {
+   "name": "DFIntCSGLevelOfDetailSwitchingDistanceL23",
+   "category": "geometry",
+   "title": "Model detail, levels 2 to 3",
+   "title_ar": "تفاصيل المجسمات، المستويات 2 إلى 3",
+   "about": "The same distance for graphics levels 2 to 3.",
+   "about_ar": "المسافة نفسها لمستويات الرسوميات 2 إلى 3.",
+   "linux": true,
+   "start": 500,
+   "min": 0,
+   "max": 1000
+  },
+  {
+   "name": "DFIntCSGLevelOfDetailSwitchingDistanceL34",
+   "category": "geometry",
+   "title": "Model detail, levels 3 to 4",
+   "title_ar": "تفاصيل المجسمات، المستويات 3 إلى 4",
+   "about": "The same distance for graphics levels 3 to 4.",
+   "about_ar": "المسافة نفسها لمستويات الرسوميات 3 إلى 4.",
+   "linux": true,
+   "start": 750,
+   "min": 0,
+   "max": 1000
+  },
+  {
+   "name": "FFlagDebugGraphicsPreferVulkan",
+   "category": "renderer",
+   "title": "Prefer Vulkan",
+   "title_ar": "تفضيل Vulkan",
+   "about": "Asks for Vulkan. On Linux, change this in Sober's own settings instead.",
+   "about_ar": "يطلب استخدام Vulkan. على لينكس غيّر ذلك من إعدادات Sober نفسه.",
+   "linux": false,
+   "start": true
+  },
+  {
+   "name": "FFlagDebugGraphicsPreferOpenGL",
+   "category": "renderer",
+   "title": "Prefer OpenGL",
+   "title_ar": "تفضيل OpenGL",
+   "about": "Asks for OpenGL. On Linux, change this in Sober's own settings instead.",
+   "about_ar": "يطلب استخدام OpenGL. على لينكس غيّر ذلك من إعدادات Sober نفسه.",
+   "linux": false,
+   "start": true
+  },
+  {
+   "name": "FFlagDebugGraphicsPreferD3D11",
+   "category": "renderer",
+   "title": "Prefer Direct3D 11",
+   "title_ar": "تفضيل Direct3D 11",
+   "about": "Asks for Direct3D 11. Windows only.",
+   "about_ar": "يطلب استخدام Direct3D 11. لنظام ويندوز فقط.",
+   "linux": false,
+   "start": true
+  },
+  {
+   "name": "DFFlagDisableDPIScale",
+   "category": "window",
+   "title": "Ignore display scaling",
+   "title_ar": "تجاهل تكبير الشاشة",
+   "about": "Turns off display scaling. No effect in Sober.",
+   "about_ar": "يوقف تكبير الشاشة. ليس له تأثير في Sober.",
+   "linux": false,
+   "start": true
+  },
+  {
+   "name": "FFlagHandleAltEnterFullscreenManually",
+   "category": "window",
+   "title": "Alt+Enter fullscreen",
+   "title_ar": "ملء الشاشة بـ Alt+Enter",
+   "about": "Set to false for true fullscreen with Alt+Enter. No effect in Sober.",
+   "about_ar": "اجعله false لملء الشاشة الحقيقي عبر Alt+Enter. ليس له تأثير في Sober.",
+   "linux": false,
+   "start": false
+  }
+ ]
+}

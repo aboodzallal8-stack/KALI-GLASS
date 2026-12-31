@@ -1,0 +1,664 @@
+"""The glass shell: glass under the XFCE panel, a dock, a music card and a weather card. Runs as its own small process."""
+import fcntl
+import math
+import os
+import signal
+import time
+
+from PySide6.QtCore import (QEasingCurve, QFileSystemWatcher, QPoint, QPointF, QPropertyAnimation, QRect, QRectF, QSocketNotifier, Qt, QTimer, Property)
+from PySide6.QtGui import QColor, QFont, QIcon, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRegion
+from PySide6.QtWidgets import QApplication, QMenu, QWidget
+
+from ..core import apps, desktop, lens, live, panel, shellctl, themes
+from ..core.settings import Settings
+from ..core.util import config_dir, config_home, data_home, log
+from ..core.x11 import DOCK, X
+from .glass import FONT, D, later, load_fonts
+from .i18n import lang, set_language, t
+from .icons import pixmap
+
+
+class Pane(QWidget):
+    """A glass window that lives on the desktop."""
+    PAD = 18          # room for the shadow
+
+    def __init__(self, shell, radius, below=True, clickable=True):
+        flags = Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus | (Qt.WindowStaysOnBottomHint if below else Qt.Widget)
+        if not clickable:
+            flags |= Qt.WindowTransparentForInput
+        super().__init__(None, flags)
+        self.shell, self.radius, self._pane, self._key, self.ink = shell, radius, None, None, QColor("white")
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_X11NetWmWindowTypeDock)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+
+    def glass(self, p, rect, flat=False):
+        """Paint glass for a local rect. The costly part is kept until place, wallpaper or options change."""
+        there = QRect(self.shell.local(self.mapToGlobal(rect.topLeft())), rect.size())
+        o = self.shell.opt
+        key = (there.getRect(), self.shell.stamp, o["tint"], o["frost"], flat)
+        if self._pane is None:
+            self._pane = {}
+        slot = rect.getRect()
+        if self._pane.get(slot, (None,))[0] != key:
+            self._pane = {k: v for k, v in self._pane.items() if len(self._pane) < 8}
+            img = lens.pane(self.shell.wall, there, self.radius, self.shell.theme.tint, o["tint"] / 100, o["frost"], self.shell.theme.dark, flat)
+            self._pane[slot] = key, img
+            tiny = img.scaled(1, 1, Qt.IgnoreAspectRatio, Qt.SmoothTransformation).pixelColor(0, 0)
+            self.ink = QColor("#10161d") if tiny.lightnessF() > .62 else QColor("white")
+        lens.shadow(p, rect, self.radius)
+        p.drawImage(rect.topLeft(), self._pane[slot][1])
+
+    def font_(self, px, weight=QFont.Normal):
+        f = QFont(FONT)
+        f.setPixelSize(px)
+        f.setWeight(weight)
+        return f
+
+    def write(self, p, rect, text, px, weight=QFont.Normal, align=Qt.AlignLeft | Qt.AlignVCenter, dim=1.0):
+        p.setFont(self.font_(px, weight))
+        text = p.fontMetrics().elidedText(text, Qt.ElideRight, int(rect.width()))
+        back = QColor("black" if self.ink.lightnessF() > .5 else "white")
+        back.setAlphaF(.35)
+        p.setPen(back)
+        p.drawText(rect.translated(0, 1), align, text)
+        c = QColor(self.ink)
+        c.setAlphaF(dim)
+        p.setPen(c)
+        p.drawText(rect, align, text)
+
+
+class PanelGlass(Pane):
+    """Three pills under the three groups of the XFCE panel."""
+
+    def __init__(self, shell):
+        super().__init__(shell, 19, clickable=False)
+        self.pills = []
+        self.setWindowTitle("KALI GLASS panel")
+
+    def sync(self, rects):
+        """rects: panel windows in screen pixels."""
+        g = self.shell.geo
+        self.setGeometry(g.x(), g.y(), g.width(), panel.HEIGHT + 24)
+        out = []
+        for x, y, w, h in rects:
+            x -= g.x()
+            a = 6 if x < 30 else x - 14
+            b = g.width() - 6 if x + w > g.width() - 30 else x + w + 14
+            out.append(QRect(a, panel.TOP, b - a, panel.HEIGHT - panel.TOP))
+        if out != self.pills:
+            self.pills = out
+            self.update()
+        self.setVisible(bool(out))
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        for r in self.pills:
+            self.glass(p, r)
+
+
+class Dock(Pane):
+    ICON, GAP, ROOM = 46, 12, 84
+
+    def __init__(self, shell):
+        super().__init__(shell, 22, below=False)
+        self.items, self.mouse, self._grow, self.bounce = [], None, 0.0, {}
+        self.setMouseTracking(True)
+        self.setWindowTitle("KALI GLASS dock")
+        self._anim = QPropertyAnimation(self, b"grow", self, duration=160, easingCurve=QEasingCurve.OutCubic)
+        self._tick = QTimer(self, interval=16, timeout=self.update)
+        self.icons = {}
+
+    def _get(self):
+        return self._grow
+
+    def _set(self, v):
+        self._grow = v
+        self.update()
+    grow = Property(float, _get, _set)
+
+    @property
+    def bar(self):
+        return QRect(self.PAD + 16, self.ROOM, self.width() - 2 * (self.PAD + 16), self.height() - self.ROOM)
+
+    def sync(self, windows):
+        known, st = self.shell.apps, self.shell.state
+        items = [{"app": known[i], "wins": [], "key": i} for i in st["pins"] if i in known]
+        for w in windows:
+            a = apps.match(w["cls"], known)
+            key = a["id"] if a else (w["cls"] or [w["title"]])[-1]
+            it = next((i for i in items if i["key"] == key), None)
+            if not it:
+                it = {"app": a, "wins": [], "key": key}
+                items.append(it)
+            it["wins"].append(w)
+        self.items = items
+        n, g = max(1, len(items)), self.shell.geo
+        w = n * self.ICON + (n + 1) * self.GAP + 2 * (self.PAD + 16)
+        h = self.ROOM + self.ICON + 24
+        self.setGeometry(g.x() + (g.width() - w) // 2, g.bottom() + 1 - h, w, h)
+        if not self.isVisible():
+            self.show()
+        self.reserve()
+        self._mask()
+        self.update()
+
+    def reserve(self):
+        self.shell.x.reserve_bottom(int(self.winId()), self.x(), self.width(), self.ICON + 24)
+
+    def _mask(self):
+        """While idle, the empty space above the dock lets clicks through."""
+        self.clearMask() if self.mouse is not None else self.setMask(QRegion(0, self.ROOM - 18, self.width(), self.height()))
+
+    def spots(self):
+        """(item, center x, scale) with the row spreading around the pointer."""
+        base, step = self.PAD + 16 + self.GAP + self.ICON / 2, self.ICON + self.GAP
+        raw = []
+        for i, it in enumerate(self.items):
+            cx = base + i * step
+            near = max(0.0, 1 - abs((self.mouse if self.mouse is not None else cx) - cx) / 120)
+            raw.append([it, cx, 1 + .52 * self._grow * math.sin(near * math.pi / 2) ** 2])
+        extra = sum(s - 1 for _, _, s in raw) * self.ICON
+        shift = -extra / 2
+        for r in raw:
+            grown = (r[2] - 1) * self.ICON
+            r[1] += shift + grown / 2
+            shift += grown
+        return raw
+
+    def hit(self, x):
+        for it, cx, s in self.spots():
+            if abs(x - cx) <= (self.ICON * s + self.GAP) / 2:
+                return it
+        return None
+
+    def picture(self, it, size):
+        key = (it["key"], size)
+        if key not in self.icons:
+            pm, a = QPixmap(), it["app"]
+            if a and a["icon"]:
+                n = apps.icon_name(a)
+                pm = (QIcon(n) if n.startswith("/") else QIcon.fromTheme(n)).pixmap(size, size)
+            if pm.isNull() and it["wins"]:
+                img = self.shell.window_icon(it["wins"][0]["id"])
+                pm = QPixmap.fromImage(img.scaled(size, size, Qt.KeepAspectRatio, Qt.SmoothTransformation)) if img else pm
+            self.icons[key] = pm if not pm.isNull() else pixmap("windows", self.ink.name(), size, 1)
+        return self.icons[key]
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        r = self.bar
+        self.glass(p, r, flat=True)
+        self.flares(p, r)
+        hot = self.hit(self.mouse) if self.mouse is not None else None
+        now = time.monotonic()
+        for it, cx, s in self.spots():
+            size = self.ICON * s
+            t0 = self.bounce.get(it["key"])
+            hop = 0
+            if t0 is not None:
+                k = (now - t0) / 1.6
+                if k >= 1:
+                    del self.bounce[it["key"]]
+                else:
+                    hop = abs(math.sin(k * math.pi * 3)) * 22 * (1 - k)
+            box = QRectF(cx - size / 2, self.height() - 14 - size - hop, size, size)
+            p.drawPixmap(box, self.picture(it, 96), QRectF(self.picture(it, 96).rect()))
+            if it["wins"]:
+                c = QColor(self.ink)
+                on = any(w["active"] for w in it["wins"])
+                c.setAlphaF(1 if on else .6)
+                p.setPen(Qt.NoPen)
+                p.setBrush(c)
+                p.drawRoundedRect(QRectF(cx - (8 if on else 2.5), self.height() - 8, 16 if on else 5, 4), 2, 2)
+            if it is hot and self._grow > .5:
+                self.tag(p, cx, box.top() - 10, it["app"]["name"] if it["app"] else it["wins"][0]["title"] or it["key"])
+        if not self.bounce:
+            self._tick.stop()
+
+    def flares(self, p, r):
+        """Where the dock meets the screen edge it widens, like a drop on glass."""
+        f = 15
+        c = QColor(self.shell.theme.tint)
+        for side in (-1, 1):
+            x = r.left() if side < 0 else r.right() + 1
+            path = QPainterPath(QPointF(x, self.height() - f))
+            path.quadTo(x, self.height(), x + side * f, self.height())
+            path.lineTo(x, self.height())
+            path.closeSubpath()
+            p.save()
+            p.setClipPath(path)
+            at = self.shell.local(self.mapToGlobal(QPoint(0, 0)))
+            p.drawImage(QRect(int(x - f), self.height() - f, 2 * f, f), self.shell.wall, QRect(at.x() + int(x - f) - side * 20, at.y() + self.height() - f - 12, 2 * f, f))
+            c.setAlphaF(self.shell.opt["tint"] / 100)
+            p.fillPath(path, c)
+            p.fillPath(path, QColor(255, 255, 255, 26))
+            p.restore()
+
+    def tag(self, p, cx, bottom, text):
+        f = self.font_(12, QFont.Medium)
+        p.setFont(f)
+        w = min(p.fontMetrics().horizontalAdvance(text) + 22, self.width() - 8)
+        x = max(4, min(self.width() - w - 4, cx - w / 2))
+        r = QRectF(x, max(2, bottom - 24), w, 24)
+        p.setPen(QPen(QColor(255, 255, 255, 70), 1))
+        p.setBrush(QColor(16, 20, 28, 215))
+        p.drawRoundedRect(r, 12, 12)
+        p.setPen(QColor("white"))
+        p.drawText(r, Qt.AlignCenter, p.fontMetrics().elidedText(text, Qt.ElideRight, int(w - 14)))
+
+    def _ease(self, to):
+        self._anim.stop()
+        self._anim.setEndValue(to)
+        self._anim.start()
+
+    def mouseMoveEvent(self, e):
+        first = self.mouse is None
+        self.mouse = e.position().x()
+        if first:
+            self._mask()
+            self._ease(1.0)
+        self.update()
+
+    def leaveEvent(self, e):
+        self._ease(0.0)
+        self.mouse = None
+        QTimer.singleShot(180, lambda: self.mouse is None and self._mask())
+
+    def mouseReleaseEvent(self, e):
+        it = self.hit(e.position().x())
+        if not it or e.position().y() < self.ROOM - 40:
+            return
+        if e.button() == Qt.RightButton:
+            return self.menu(it, e.globalPosition().toPoint())
+        if e.button() == Qt.MiddleButton or not it["wins"]:
+            return self.open(it)
+        wins = it["wins"]
+        cur = next((i for i, w in enumerate(wins) if w["active"]), None)
+        if cur is None:
+            self.shell.x.activate(wins[0]["id"])
+        elif len(wins) == 1:
+            self.shell.x.minimize(wins[0]["id"])
+        else:
+            self.shell.x.activate(wins[(cur + 1) % len(wins)]["id"])
+
+    def open(self, it):
+        if it["app"]:
+            self.bounce[it["key"]] = time.monotonic()
+            self._tick.start()
+            apps.launch(it["app"])
+
+    def menu(self, it, at):
+        m = QMenu()
+        a = it["app"]
+        if a:
+            m.addAction(t("Open a new window"), lambda: self.open(it))
+            pins = self.shell.state["pins"]
+            if a["id"] in pins:
+                m.addAction(t("Remove from the dock"), lambda: self.shell.pin(a["id"], False))
+            else:
+                m.addAction(t("Keep in the dock"), lambda: self.shell.pin(a["id"], True))
+        if it["wins"]:
+            m.addAction(t("Close"), lambda: [self.shell.x.shut(w["id"]) for w in it["wins"]])
+        m.exec(QPoint(at.x() - m.sizeHint().width() // 2, self.y() + self.ROOM - m.sizeHint().height() - 12))
+
+
+class Card(Pane):
+    """A card the user can drag around the desktop."""
+    name, size_ = "", (0, 0)
+
+    def __init__(self, shell):
+        super().__init__(shell, 26)
+        self.resize(self.size_[0] + 2 * self.PAD, self.size_[1] + 2 * self.PAD)
+        self.setWindowTitle(f"KALI GLASS {self.name}")
+        self.grab_ = None
+
+    @property
+    def box(self):
+        return self.rect().adjusted(self.PAD, self.PAD, -self.PAD, -self.PAD)
+
+    def place(self, default):
+        g, pos = self.shell.geo, self.shell.state["pos"].get(self.name)
+        if not (isinstance(pos, list) and len(pos) == 2 and all(isinstance(v, int) for v in pos)):
+            pos = default
+        x = max(-self.PAD, min(g.width() - self.width() + self.PAD, pos[0]))
+        y = max(-self.PAD, min(g.height() - self.height() + self.PAD, pos[1]))
+        self.move(g.x() + x, g.y() + y)
+
+    def mousePressEvent(self, e):
+        self.grab_ = e.globalPosition().toPoint() - self.pos() if e.button() == Qt.LeftButton and not self.pressed(e.position()) else None
+
+    def pressed(self, at):
+        """True when a button on the card took the click."""
+        return False
+
+    def mouseMoveEvent(self, e):
+        if self.grab_ is not None:
+            self.move(e.globalPosition().toPoint() - self.grab_)
+            self.update()
+
+    def mouseReleaseEvent(self, e):
+        if self.grab_ is not None:
+            self.grab_ = None
+            g = self.shell.geo
+            self.shell.remember(pos={**self.shell.state["pos"], self.name: [self.x() - g.x(), self.y() - g.y()]})
+
+
+class Music(Card):
+    name, size_ = "music", (380, 116)
+
+    def __init__(self, shell):
+        super().__init__(shell)
+        self.track, self.busy, self.art, self.art_url, self.seen = None, False, None, "", 0.0
+        self.timer = QTimer(self, interval=2000, timeout=self.ask)
+        self.timer.start()
+        self.ask()
+
+    def ask(self):
+        if not self.busy:
+            self.busy = True
+            later(self, live.now_playing, self.got)
+
+    def got(self, tr, err):
+        self.busy, self.track, self.seen = False, tr, time.monotonic()
+        self.timer.setInterval(2000 if tr else 6000)
+        if tr and tr["art"] != self.art_url:
+            self.art_url, self.art = tr["art"], None
+            if tr["art"].startswith("file://"):              # pictures on the web are not fetched
+                from urllib.parse import unquote
+                img = QImage(unquote(tr["art"][7:]))
+                self.art = None if img.isNull() else QPixmap.fromImage(img.scaled(168, 168, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation))
+        self.setVisible(bool(tr))
+        self.update()
+
+    def knobs(self):
+        b = self.box
+        return {a: QRectF(b.left() + 112 + i * 40, b.bottom() - 38, 30, 28) for i, a in enumerate(("Previous", "PlayPause", "Next"))}
+
+    def pressed(self, at):
+        for action, r in self.knobs().items():
+            if r.adjusted(-4, -4, 4, 4).contains(at) and self.track:
+                who = self.track["player"]
+                later(self, lambda: live.control(who, action), lambda *_: self.ask())
+                return True
+        return False
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        b, tr = self.box, self.track
+        self.glass(p, b)
+        if not tr:
+            return
+        cover = QRectF(b.left() + 14, b.top() + 14, 84, 88)
+        path = QPainterPath()
+        path.addRoundedRect(cover, 16, 16)
+        p.save()
+        p.setClipPath(path)
+        if self.art:
+            s = self.art.size()
+            p.drawPixmap(cover, self.art, QRectF((s.width() - 160) / 2, (s.height() - 168) / 2, 160, 168))
+        else:
+            g = QLinearGradient(cover.topLeft(), cover.bottomRight())
+            g.setColorAt(0, QColor(self.shell.theme.accent))
+            g.setColorAt(1, QColor(self.shell.theme.accent2))
+            p.fillPath(path, g)
+            p.drawPixmap(QRectF(cover.center().x() - 18, cover.center().y() - 18, 36, 36), pixmap("music", "#ffffff", 36), QRectF(0, 0, 72, 72))
+        p.restore()
+        x, w = b.left() + 112, b.width() - 128
+        self.write(p, QRectF(x, b.top() + 13, w, 22), tr["title"], 14, QFont.DemiBold)
+        self.write(p, QRectF(x, b.top() + 34, w, 18), tr["artist"], 12, dim=.8)
+        if tr["length"]:
+            pos = min(tr["length"], tr["pos"] + (time.monotonic() - self.seen if tr["playing"] else 0))
+            line = QRectF(x, b.top() + 61, w, 4)
+            c = QColor(self.ink)
+            c.setAlphaF(.28)
+            p.setPen(Qt.NoPen)
+            p.setBrush(c)
+            p.drawRoundedRect(line, 2, 2)
+            p.setBrush(self.ink)
+            p.drawRoundedRect(QRectF(line.x(), line.y(), max(4, line.width() * pos / tr["length"]), 4), 2, 2)
+            clock = lambda s: f"{int(s) // 60}:{int(s) % 60:02d}"
+            self.write(p, QRectF(x + 124, b.bottom() - 38, w - 124, 28), f"{clock(pos)} / {clock(tr['length'])}", 11, align=Qt.AlignRight | Qt.AlignVCenter, dim=.8)
+        for action, r in self.knobs().items():
+            c = QColor(self.ink)
+            c.setAlphaF(.14)
+            p.setPen(Qt.NoPen)
+            p.setBrush(c)
+            p.drawRoundedRect(r, 10, 10)
+            name = {"Previous": "prev", "Next": "next"}.get(action, "pause" if tr["playing"] else "play")
+            p.drawPixmap(QRectF(r.center().x() - 9, r.center().y() - 9, 18, 18), pixmap(name, self.ink.name(), 18), QRectF(0, 0, 36, 36))
+
+
+class Weather(Card):
+    name, size_ = "weather", (340, 206)
+    WORDS = {"sun": "Clear", "moon": "Clear", "cloud": "Cloudy", "fog": "Fog", "rain": "Rain", "snow": "Snow", "storm": "Thunderstorm"}
+
+    def __init__(self, shell):
+        super().__init__(shell)
+        self.data, self.failed, self.where = None, False, None
+        self.timer = QTimer(self, interval=30 * 60 * 1000, timeout=self.ask)
+        self.minute = QTimer(self, interval=20_000, timeout=self.update)
+        self.timer.start()
+        self.minute.start()
+
+    def ask(self):
+        o = self.shell.opt
+        self.where = (o["lat"], o["lon"])
+        if o["city"]:
+            later(self, lambda: live.weather(*self.where), self.got)
+
+    def got(self, d, err):
+        self.data, self.failed = d or self.data, bool(err)
+        self.timer.setInterval(2 * 60 * 1000 if err else 30 * 60 * 1000)
+        self.update()
+
+    def paintEvent(self, e):
+        from PySide6.QtCore import QDate, QLocale
+        p = QPainter(self)
+        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        b, d = self.box, self.data
+        self.glass(p, b)
+        loc = QLocale(QLocale.Arabic if lang() == "ar" else QLocale.English)
+        day = QDate.currentDate()
+        right = Qt.AlignRight | Qt.AlignVCenter
+        self.write(p, QRectF(b.right() - 206, b.top() + 14, 190, 30), time.strftime("%H:%M"), 26, QFont.Light, right)
+        self.write(p, QRectF(b.right() - 206, b.top() + 46, 190, 18), loc.toString(day, "dddd، d MMMM" if lang() == "ar" else "dddd, d MMMM"), 12, align=right, dim=.85)
+        city = self.shell.opt["city"]
+        if not city or not d:
+            msg = t("Add your city in KALI GLASS, Glass shell") if not city else t("No internet connection. Trying again soon.") if self.failed else t("Getting the weather")
+            self.write(p, QRectF(b.left() + 18, b.bottom() - 52, b.width() - 36, 34), msg, 12, align=Qt.AlignCenter, dim=.85)
+            return
+        p.drawPixmap(QRectF(b.left() + 16, b.top() + 12, 58, 58), pixmap(d["icon"], self.ink.name(), 58), QRectF(0, 0, 116, 116))
+        self.write(p, QRectF(b.left() + 18, b.top() + 78, 130, 58), f"{d['temp']}°", 50, QFont.Light)
+        self.write(p, QRectF(b.left() + 18, b.top() + 138, 130, 20), t(self.WORDS[d["icon"]]), 13, QFont.Medium)
+        self.write(p, QRectF(b.left() + 18, b.top() + 160, 130, 20), city, 12, dim=.85)
+        w = 44
+        for i, (hour, icon, temp) in enumerate(d["hours"]):
+            x = b.right() - 14 - w * (len(d["hours"]) - i)
+            mid = Qt.AlignCenter
+            self.write(p, QRectF(x, b.top() + 92, w, 18), hour, 11, align=mid, dim=.8)
+            p.drawPixmap(QRectF(x + w / 2 - 12, b.top() + 114, 24, 24), pixmap(icon, self.ink.name(), 24), QRectF(0, 0, 48, 48))
+            self.write(p, QRectF(x, b.top() + 142, w, 18), f"{temp}°", 12, QFont.Medium, mid)
+
+
+class Shell:
+    """Owns the panes and tells them when windows, wallpaper, options or the screen change."""
+
+    def __init__(self, app):
+        self.app, self.x, self.split = app, X(), False
+        self.backend = desktop.detect()
+        self.stamp, self.wall_key, self.wall = 0, None, QImage(8, 8, QImage.Format_RGB32)
+        self.panel = self.dock = self.music = self.weather = None
+        self.load()
+        self.apps = apps.installed()
+        if not self.state["seeded"]:
+            self.remember(pins=apps.default_pins(self.apps), seeded=True)
+        self._soon = QTimer(interval=90, singleShot=True, timeout=self.sync)
+        self._look = QTimer(interval=400, singleShot=True, timeout=self.reload)
+        self.watch = QFileSystemWatcher()
+        for d in (config_dir(), config_home() / "xfce4/xfconf/xfce-perchannel-xml", *[f for f in apps.folders() if f.is_dir()]):
+            if d.is_dir():
+                self.watch.addPath(str(d))
+        self.watch.directoryChanged.connect(lambda *_: self._look.start())
+        self.pulse = QTimer(interval=1500, timeout=self.sync_panel)        # panel groups grow and shrink without telling the root window
+        self.note = QSocketNotifier(self.x.watch_root(), QSocketNotifier.Read)
+        self.note.activated.connect(self._event)
+        self.pulse.start()
+        for s in app.screens():
+            s.geometryChanged.connect(lambda *_: self._look.start())
+        app.screenAdded.connect(lambda *_: self._look.start())
+        app.screenRemoved.connect(lambda *_: self._look.start())
+        self.reload()
+
+    def _event(self, *_):
+        if self.x.drain():
+            self._soon.start()
+
+    def load(self):
+        self.opt, self.state, s = shellctl.options(), shellctl.state(), Settings()
+        everything = themes.load_all()
+        self.theme = themes.in_mode(everything.get(s["theme"]) or everything["abyss"], s["mode"])
+        set_language(s["language"])
+        D.load(self.theme)
+
+    def remember(self, **kw):
+        shellctl.save_state(**kw)
+        self.state = shellctl.state()
+
+    def pin(self, app, on):
+        pins = [p for p in self.state["pins"] if p != app]
+        self.remember(pins=pins + [app] if on else pins)
+        self.sync()
+
+    def local(self, at):
+        return at - self.geo.topLeft()
+
+    def reload(self):
+        """Look at everything again; repaint only what changed."""
+        self.load()
+        self.apps = apps.installed()
+        screen = self.app.primaryScreen()
+        self.geo = screen.geometry()
+        if self.backend.id == "xfce":
+            self.backend.refresh()
+            path, style = self.backend.current_wallpaper(screen.name())
+            name = self.backend.get("xsettings:/Net/IconThemeName")
+            if name and QIcon.themeName() != name:
+                QIcon.setThemeName(name)
+                if self.dock:
+                    self.dock.icons.clear()
+        else:
+            path, style = "", 5
+        try:
+            mtime = os.stat(path).st_mtime if path else 0
+        except OSError:
+            mtime = 0
+        key = (path, style, mtime, self.geo.getRect())
+        if key != self.wall_key:
+            self.wall_key = key
+            self.wall = lens.wallpaper_image(path, self.geo.width(), self.geo.height(), style)
+            self.stamp += 1
+        o, self.split = self.opt, panel.is_split()          # asked only here, because every answer costs a process
+        if o["panel"] and self.split:
+            strip = self.wall.copy(0, 0, self.wall.width(), panel.HEIGHT).scaled(1, 1, Qt.IgnoreAspectRatio, Qt.SmoothTransformation).pixelColor(0, 0)
+            ink = "#101820" if strip.lightnessF() > .62 else "#ffffff"
+            if ink != panel.current_ink():
+                panel.write_css(ink)
+                panel.restart_panel()
+        self.panel = self._have(self.panel, o["panel"], PanelGlass)
+        self.dock = self._have(self.dock, o["dock"], Dock)
+        self.music = self._have(self.music, o["media"], Music)
+        self.weather = self._have(self.weather, o["weather"], Weather)
+        w = self.geo.width()
+        if self.weather:
+            self.weather.place([w - self.weather.width() - 12, 62])
+            self.weather.show()
+            if self.weather.where != (o["lat"], o["lon"]):
+                self.weather.data = None
+                self.weather.ask()
+        if self.music:
+            self.music.place([w - self.music.width() - 12, 62 + (self.weather.height() - 16 if self.weather else 0)])
+        self.sync()
+        for v in (self.panel, self.dock, self.music, self.weather):
+            if v:
+                v.update()
+
+    def _have(self, pane, wanted, cls):
+        if wanted and not pane:
+            return cls(self)
+        if pane and not wanted:
+            pane.close()
+            pane.deleteLater()
+            return None
+        return pane
+
+    def sync(self):
+        everything = self.x.windows()
+        if self.dock:
+            self.dock.sync([w for w in everything if w["type"].endswith(("NORMAL", "DIALOG")) and not w["skip"]])
+        self.sync_panel(everything)
+
+    def sync_panel(self, everything=None):
+        if not self.panel:
+            return
+        g, found = self.geo, []
+        for w in everything or self.x.windows():
+            if w["type"] == DOCK and "xfce4-panel" in [c.lower() for c in w["cls"]]:
+                r = self.x.rect(w["id"])
+                if r and r[1] - g.y() < 4 and r[3] <= panel.HEIGHT + 4 and r[2] > 8 and g.contains(QPoint(r[0], r[1] + 2)):
+                    found.append(r)
+        self.panel.sync(sorted(found) if self.split else [])
+
+    def window_icon(self, win):
+        """The largest icon a window carries itself."""
+        data, i, best = self.x.prop(win, "_NET_WM_ICON") or [], 0, None
+        while i + 2 < len(data):
+            w, h = data[i], data[i + 1]
+            if not 0 < w <= 512 or not 0 < h <= 512 or i + 2 + w * h > len(data):
+                break
+            if best is None or w > best[0]:
+                best = w, h, i + 2
+            i += 2 + w * h
+        if not best:
+            return None
+        w, h, at = best
+        raw = b"".join((v & 0xFFFFFFFF).to_bytes(4, "little") for v in data[at:at + w * h])
+        return QImage(raw, w, h, w * 4, QImage.Format_ARGB32).copy()
+
+
+def main():
+    lock = open(config_dir() / "shell.lock", "w") if config_dir().is_dir() or not config_dir().mkdir(parents=True, exist_ok=True) else None
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return 0                                  # already running
+    os.environ["QT_ENABLE_HIGHDPI_SCALING"] = "0"           # everything here is measured in real screen pixels
+    os.environ["QT_QPA_PLATFORM"] = "xcb"
+    for _ in range(40):                           # at login the window manager may still be starting
+        if desktop.compositor_running():
+            break
+        time.sleep(.5)
+    else:
+        log.error("glass shell: no compositor")
+        return 1
+    app = QApplication(["kali-glass-shell"])
+    app.setDesktopFileName("kali-glass-shell")
+    app.setQuitOnLastWindowClosed(False)
+    app.setStyle("Fusion")
+    load_fonts()
+    QIcon.setFallbackThemeName("hicolor")
+    QIcon.setFallbackSearchPaths([*QIcon.fallbackSearchPaths(), "/usr/share/pixmaps"])
+    QIcon.setThemeSearchPaths([*QIcon.themeSearchPaths(), "/var/lib/flatpak/exports/share/icons", str(data_home() / "flatpak/exports/share/icons")])
+    shell = Shell(app)
+    app.setStyleSheet(D.qss())
+    signal.signal(signal.SIGTERM, lambda *_: app.quit())
+    beat = QTimer(timeout=lambda: None)           # lets Python notice the signal
+    beat.start(400)
+    if shell.opt["panel"] and not shell.split:
+        panel.split()
+        QTimer.singleShot(1500, shell.reload)
+    log.info("glass shell started")
+    return app.exec()

@@ -1,0 +1,19 @@
+{
+  "id": "kali-blue",
+  "name": "Kali Blue",
+  "name_ar": "أزرق كالي",
+  "mode": "dark",
+  "accent": "#7db0ff",
+  "accent2": "#8fe0ff",
+  "backdrop": [
+    "#070b16",
+    "#12275a",
+    "#2459c4",
+    "#7fb4ff"
+  ],
+  "tint": "#0d1426",
+  "opacity": 58,
+  "radius": 12,
+  "wallpaper": "rings",
+  "seed": 2
+}

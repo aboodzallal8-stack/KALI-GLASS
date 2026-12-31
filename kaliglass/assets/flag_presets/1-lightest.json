@@ -1,0 +1,19 @@
+{
+  "name": "Lightest",
+  "name_ar": "الأخف",
+  "note": "Everything as low as it goes, for weak computers.",
+  "flags": {
+    "DFIntDebugFRMQualityLevelOverride": 1,
+    "DFFlagTextureQualityOverrideEnabled": true,
+    "DFIntTextureQualityOverride": 0,
+    "FIntDebugForceMSAASamples": 1,
+    "DFFlagDebugPauseVoxelizer": true,
+    "FFlagDebugSkyGray": true,
+    "FIntFRMMaxGrassDistance": 0,
+    "FIntFRMMinGrassDistance": 0,
+    "DFIntCSGLevelOfDetailSwitchingDistance": 0,
+    "DFIntCSGLevelOfDetailSwitchingDistanceL12": 0,
+    "DFIntCSGLevelOfDetailSwitchingDistanceL23": 0,
+    "DFIntCSGLevelOfDetailSwitchingDistanceL34": 0
+  }
+}

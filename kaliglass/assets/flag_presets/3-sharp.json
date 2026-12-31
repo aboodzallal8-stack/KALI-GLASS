@@ -1,0 +1,15 @@
+{
+  "name": "Sharp",
+  "name_ar": "حاد",
+  "note": "Full textures, smooth edges and detailed models.",
+  "flags": {
+    "DFIntDebugFRMQualityLevelOverride": 21,
+    "DFFlagTextureQualityOverrideEnabled": true,
+    "DFIntTextureQualityOverride": 3,
+    "FIntDebugForceMSAASamples": 4,
+    "DFIntCSGLevelOfDetailSwitchingDistance": 1000,
+    "DFIntCSGLevelOfDetailSwitchingDistanceL12": 1000,
+    "DFIntCSGLevelOfDetailSwitchingDistanceL23": 1000,
+    "DFIntCSGLevelOfDetailSwitchingDistanceL34": 1000
+  }
+}

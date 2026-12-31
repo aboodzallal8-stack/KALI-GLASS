@@ -1,0 +1,442 @@
+"""Main window, navigation, search, and the context every page talks to."""
+from PySide6.QtCore import Property, QEasingCurve, QObject, QPropertyAnimation, QRect, QRectF, QStringListModel, Qt, QTimer, Signal
+from PySide6.QtGui import QKeySequence, QLinearGradient, QPainter, QPen, QShortcut
+from PySide6.QtWidgets import (QApplication, QCompleter, QFrame, QHBoxLayout, QLineEdit, QMainWindow, QScrollArea, QStackedWidget, QVBoxLayout)
+
+from ..core import backup, desktop, fastflags, shellctl, themes, update, wallpaper
+from ..core.settings import Settings
+from ..core.util import log
+from . import i18n
+from .glass import D, Backdrop, Glass, Toast, alpha, button, label, later, row
+from .i18n import lang, t
+from .pages.flags import FlagsPage
+from .pages.keep import BackupPage, SettingsPage
+from .pages.more import CleanPage, DisplayPage, ShellPage
+from .pages.look import StudioPage, ThemesPage, WallpaperPage, screen_size, screens
+from .pages.system import CompatPage, DashboardPage, DesktopPage, EffectsPage, PerformancePage, WindowsPage
+
+PAGES = [("dashboard", "Dashboard", DashboardPage), None,
+         ("shell", "Glass shell", ShellPage), ("themes", "Themes", ThemesPage), ("studio", "Theme Studio", StudioPage), ("wallpaper", "Wallpaper", WallpaperPage), None,
+         ("desktop", "Desktop", DesktopPage), ("windows", "Windows", WindowsPage), ("effects", "Effects", EffectsPage), ("display", "Screen", DisplayPage), None,
+         ("flags", "Roblox flags", FlagsPage), ("performance", "Performance", PerformancePage), ("clean", "Cleaner", CleanPage), ("compat", "Compatibility", CompatPage), None,
+         ("backup", "Backup", BackupPage), ("settings", "Settings", SettingsPage)]
+
+
+class Context(QObject):
+    themeChanged = Signal()
+    themesChanged = Signal()
+    backupsChanged = Signal()
+    updateChecked = Signal(str, str)
+
+    def __init__(self):
+        super().__init__()
+        self.settings = Settings()
+        self.backend = desktop.detect()
+        self.window = None
+        self._safe = False
+        self.themes = themes.load_all()
+        i18n.set_language(self.settings["language"])
+        D.animations = self.settings["animations"]
+        self.theme_raw = self.themes.get(self.settings["theme"]) or self.themes["abyss"]
+        self.theme = self.look(self.theme_raw)
+        D.load(self.theme)
+
+    # --- look of the app ----------------------------------------------------
+    def look(self, th):
+        return themes.in_mode(th, self.settings["mode"])
+
+    def show_look(self, th):
+        self.theme = th
+        D.set(th)
+        self.themeChanged.emit()
+
+    def use_theme(self, tid):
+        self.theme_raw = self.themes[tid]
+        self.settings.put("theme", tid)
+        self.show_look(self.look(self.theme_raw))
+
+    def set_mode(self, mode):
+        self.settings.put("mode", mode)
+        self.show_look(self.look(self.theme_raw))
+
+    def reload_themes(self):
+        self.themes = themes.load_all()
+        if self.theme_raw.id not in self.themes:
+            self.use_theme("abyss")
+        self.theme_raw = self.themes[self.theme_raw.id]
+        self.themesChanged.emit()
+
+    def set_animations(self, on):
+        self.settings.put("animations", on)
+        D.animations = on
+
+    def set_language(self, code):
+        self.settings.put("language", code)
+        self.rebuild("settings")
+
+    def set_titlebar(self, on):
+        self.settings.put("system_titlebar", on)
+        self.rebuild("settings")
+
+    def rebuild(self, page):
+        """A new window is the one sure way to switch every text and the reading direction."""
+        i18n.set_language(self.settings["language"])
+        old, geo = self.window, self.window.geometry()
+        QApplication.setLayoutDirection(Qt.RightToLeft if lang() == "ar" else Qt.LeftToRight)
+        self.window = Window(self)
+        self.window.setGeometry(geo)
+        self.window.show()
+        self.window.open(page)
+        old.close()
+        old.deleteLater()
+
+    # --- actions ------------------------------------------------------------
+    def toast(self, text, kind="yes"):
+        self.window.toast.show_text(text, kind)
+
+    def copy(self, text):
+        QApplication.clipboard().setText(text)
+        self.toast(t("Copied"))
+
+    def attempt(self, fn, good=""):
+        """Run an action; say what went wrong in the app instead of crashing."""
+        try:
+            fn()
+        except (OSError, ValueError) as e:
+            log.warning("action failed: %s", e)
+            self.toast(t(str(e)), "no")
+            return False
+        if good:
+            self.toast(good)
+        return True
+
+    def safeguard(self):
+        """Back up once per run, before the first change to the desktop."""
+        if not self._safe:
+            self._safe = True
+            self.attempt(lambda: backup.create(self.backend, "Before the first change of this session", auto=True, keep=self.settings["auto_backups"]))
+            self.backupsChanged.emit()
+
+    def backup_now(self, note=""):
+        if self.attempt(lambda: backup.create(self.backend, note or "Manual backup"), t("Backup made")):
+            self.backupsChanged.emit()
+
+    def update_now(self, quiet=False):
+        """Fetch a newer version if there is one. It is used from the next start."""
+        def done(v, err):
+            self.updateChecked.emit(v or "", str(err) if err else "")
+            if v:
+                self.toast(t("Version {} is ready. It opens the next time you start the app.", v))
+            elif not quiet:
+                self.toast(t(str(err)) if err else t("You have the newest version"), "no" if err else "yes")
+        later(self, update.auto, done)
+
+    def restart(self):
+        """Start again; the newest copy takes over by itself."""
+        import subprocess
+        subprocess.Popen(shellctl.command("--page", "settings"), cwd=shellctl._root(), start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        log.info("restarting")
+        QApplication.quit()
+
+    def after_restore(self, app):
+        self.backend.refresh()
+        if app:
+            self.settings.reload()
+            self.themes = themes.load_all()
+            self.theme_raw = self.themes.get(self.settings["theme"]) or self.themes["abyss"]
+            self.show_look(self.look(self.theme_raw))
+            self.rebuild("backup")
+        self.backupsChanged.emit()
+
+    def set_wallpaper(self, make, mode, btn=None):
+        names = screens()
+
+        def go():
+            path = make()
+            backup.create(self.backend, "Before changing the wallpaper", auto=True, keep=self.settings["auto_backups"])
+            return self.backend.set_wallpaper(str(path), mode, names)
+
+        def done(r, err):
+            if btn:
+                btn.setEnabled(True)
+            ok, why = r if r else (False, str(err))
+            self.backupsChanged.emit()
+            shellctl.poke()
+            self.toast(t("Wallpaper changed") if ok else t(why), "yes" if ok else "no")
+        if btn:
+            btn.setEnabled(False)
+        later(self, go, done)
+
+    def apply_to_desktop(self, th, parts, btn=None):
+        if not parts:
+            return self.toast(t("Choose at least one part to change"), "warn")
+        names, size = screens(), screen_size()
+
+        def go():
+            backup.create(self.backend, "Before applying a theme", auto=True, keep=self.settings["auto_backups"])
+            bad = self.backend.apply_theme(th, parts) if set(parts) - {"wallpaper"} else []
+            if "wallpaper" in parts:
+                ok, why = self.backend.set_wallpaper(str(wallpaper.export(th, *size, th.wallpaper, th.seed)), "zoom", names)
+                bad += [] if ok else [why]
+            return bad
+
+        def done(bad, err):
+            if btn:
+                btn.setEnabled(True)
+            bad = [str(err)] if err else bad
+            self.backupsChanged.emit()
+            shellctl.poke()
+            if bad:
+                self.toast(t("Applied, except: {}", "; ".join(map(t, bad[:3]))), "warn")
+            else:
+                self.toast(t("{} is on your desktop. Backup has the way back.", th.label(lang())))
+        if btn:
+            btn.setEnabled(False)
+        later(self, go, done)
+
+
+class Nav(Glass):
+    """Sidebar. The selected item sits under a lens that glides from place to place."""
+
+    def __init__(self, win):
+        super().__init__(pad=8, gap=0)
+        self.setFixedWidth(206)
+        self._lens = QRect()
+        self._anim = QPropertyAnimation(self, b"lens", self, duration=320, easingCurve=QEasingCurve.OutBack)
+        self.b = {}
+        for e in PAGES:
+            if e is None:
+                self.box.addSpacing(6)
+                continue
+            key, name, _ = e
+            b = button(t(name), lambda k=key: win.open(k), {"shell": "dock"}.get(key, key), "nav")
+            b.setCheckable(True)
+            b.setAutoExclusive(True)
+            self.b[key] = b
+            self.add(b)
+        self.box.addStretch(1)
+
+    def _get(self):
+        return self._lens
+
+    def _set(self, r):
+        self._lens = r
+        self.update()
+    lens = Property(QRect, _get, _set)
+
+    def select(self, key):
+        b = self.b[key]
+        b.setChecked(True)
+        if self.window().focusWidget() in self.b.values():
+            b.setFocus()
+        self._anim.stop()
+        if D.ms(1) and self.isVisible() and self._lens.isValid():
+            self._anim.setStartValue(self._lens)
+            self._anim.setEndValue(b.geometry())
+            self._anim.start()
+        else:
+            self._set(b.geometry())
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.box.activate()
+        for b in self.b.values():
+            if b.isChecked():
+                self._anim.stop()
+                self._set(b.geometry())
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        if self._lens.isValid():
+            p = QPainter(self)
+            p.setRenderHint(QPainter.Antialiasing)
+            r, rad = QRectF(self._lens).adjusted(1, 1, -1, -1), max(6, D.radius * .6)
+            g = QLinearGradient(r.topLeft(), r.bottomLeft())
+            g.setColorAt(0, alpha(D.accent, .42))
+            g.setColorAt(1, alpha(D.accent, .20))
+            p.setBrush(g)
+            edge = QLinearGradient(r.topLeft(), r.bottomRight())
+            edge.setColorAt(0, alpha("#ffffff", .75))
+            edge.setColorAt(.5, alpha("#ffffff", .10))
+            edge.setColorAt(1, alpha("#ffffff", .45))
+            p.setPen(QPen(edge, 1.2))
+            p.drawRoundedRect(r, rad, rad)
+
+
+class Search(QLineEdit):
+    """Finds pages, desktop settings, themes and flags."""
+
+    def __init__(self, win):
+        super().__init__()
+        self.win, self.map = win, {}
+        self.setPlaceholderText(t("Search everything (Ctrl+K)"))
+        self.setAccessibleName(t("Search everything (Ctrl+K)"))
+        self.setFixedWidth(330)
+        self.setClearButtonEnabled(True)
+        self.comp = QCompleter(self)
+        self.comp.setCaseSensitivity(Qt.CaseInsensitive)
+        self.comp.setFilterMode(Qt.MatchContains)
+        self.comp.setMaxVisibleItems(9)
+        self.setCompleter(self.comp)
+        self.comp.activated[str].connect(self.go)
+        self.returnPressed.connect(self.first)
+        self.index()
+
+    def index(self):
+        c, m = self.win.ctx, {}
+        for e in filter(None, PAGES):
+            m[t(e[1])] = lambda k=e[0]: self.win.open(k)
+        for s in c.backend.settings:
+            m[f"{t(s.label)}  ({t(s.group)})"] = lambda s=s: self.setting(s)
+        for th in c.themes.values():
+            m[t("Theme: {}", th.label(lang()))] = lambda th=th: self.win.open("themes").choose(th)
+        for f in fastflags.catalog()["flags"]:
+            m[f"{f['title_ar'] if lang() == 'ar' else f['title']}  ({f['name']})"] = lambda n=f["name"]: self.flag(n)
+        self.map = m
+        self.comp.setModel(QStringListModel(list(m), self))
+
+    def focusInEvent(self, e):
+        super().focusInEvent(e)
+        self.index()
+
+    def setting(self, s):
+        page = self.win.open(s.section)
+        page.reveal(page.rows[s.key])
+
+    def flag(self, n):
+        page = self.win.open("flags")
+        page.tabs.pick("browse")
+        page.open_tab("browse")
+        page.find.setText(n)
+
+    def go(self, text):
+        fn = self.map.get(text)
+        if fn:
+            fn()
+            # the completer writes its text after this signal, so clear on the next turn
+            QTimer.singleShot(0, self.clear)
+
+    def first(self):
+        if self.text() in self.map:
+            self.go(self.text())
+        elif self.comp.completionCount() and self.text():
+            self.comp.setCurrentRow(0)
+            self.go(self.comp.currentCompletion())
+
+
+class Root(Backdrop):
+    """Backdrop that also resizes the frameless window from its edges."""
+    EDGE = 7
+
+    def _edges(self, pos):
+        e, r, m = Qt.Edges(), self.rect(), self.EDGE
+        if self.window().isMaximized() or not self.window().frameless:
+            return e
+        e |= Qt.LeftEdge if pos.x() < m else Qt.RightEdge if pos.x() > r.width() - m else Qt.Edges()
+        e |= Qt.TopEdge if pos.y() < m else Qt.BottomEdge if pos.y() > r.height() - m else Qt.Edges()
+        return e
+
+    def mouseMoveEvent(self, ev):
+        e = self._edges(ev.position())
+        diag = {Qt.LeftEdge | Qt.TopEdge: Qt.SizeFDiagCursor, Qt.RightEdge | Qt.BottomEdge: Qt.SizeFDiagCursor,
+                Qt.RightEdge | Qt.TopEdge: Qt.SizeBDiagCursor, Qt.LeftEdge | Qt.BottomEdge: Qt.SizeBDiagCursor}
+        self.setCursor(diag.get(e) or (Qt.SizeHorCursor if e & (Qt.LeftEdge | Qt.RightEdge) else Qt.SizeVerCursor if e else Qt.ArrowCursor))
+
+    def mousePressEvent(self, ev):
+        if ev.button() == Qt.LeftButton:
+            e = self._edges(ev.position())
+            h = self.window().windowHandle()
+            if e:
+                h.startSystemResize(e)
+            elif self.window().frameless and ev.position().y() < 62:
+                h.startSystemMove()
+
+    def mouseDoubleClickEvent(self, ev):
+        if self.window().frameless and ev.position().y() < 62:
+            self.window().zoom()
+
+
+class Window(QMainWindow):
+    def __init__(self, ctx):
+        super().__init__()
+        self.ctx = ctx
+        ctx.window = self
+        self.frameless = not ctx.settings["system_titlebar"]
+        self.setWindowTitle("KALI GLASS")
+        # see-through corners need a compositor; without one they would be black
+        self.rounded = self.frameless and desktop.compositor_running()
+        if self.frameless:
+            self.setWindowFlag(Qt.FramelessWindowHint)
+        if self.rounded:
+            self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setMinimumSize(980, 620)
+        self.resize(*ctx.settings["window"])
+        self.root = Root()
+        self.root.corner = 18 if self.rounded else 0
+        self.setCentralWidget(self.root)
+        self.nav, self.stack = Nav(self), QStackedWidget()
+        self.search = Search(self)
+        self.pages, self.now = {}, None
+        self.mode_b = button("", self.flip_mode, "moon", "icon", t("Switch between light and dark"))
+        mark = label("KALI GLASS", "head")
+        head = row(mark, None, self.search, None, self.mode_b, gap=4)
+        head.setContentsMargins(8, 0, 0, 0)
+        if self.frameless:
+            for ico, fn, tip in (("min", self.showMinimized, t("Minimize")), ("max", self.zoom, t("Maximize")), ("close", self.close, t("Close"))):
+                head.addWidget(button("", fn, ico, "icon", tip))
+        side = QScrollArea()
+        side.setWidgetResizable(True)
+        side.setFrameShape(QFrame.NoFrame)
+        side.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        side.setWidget(self.nav)
+        side.setFixedWidth(208)
+        side.viewport().setAutoFillBackground(False)
+        body = QHBoxLayout()
+        body.setSpacing(12)
+        body.addWidget(side)
+        body.addWidget(self.stack, 1)
+        v = QVBoxLayout(self.root)
+        v.setContentsMargins(14, 10, 8, 12)
+        v.setSpacing(10)
+        v.addLayout(head)
+        v.addLayout(body, 1)
+        self.toast = Toast(self.root)
+        for seq in ("Ctrl+K", "Ctrl+F"):
+            QShortcut(QKeySequence(seq), self, activated=self.search.setFocus)
+        QShortcut(QKeySequence("Ctrl+Q"), self, activated=self.close)
+        order = [e[0] for e in PAGES if e]
+        for n, key in enumerate(order[:9], 1):
+            QShortcut(QKeySequence(f"Ctrl+{n}"), self, activated=lambda k=key: self.open(k))
+        self.open("dashboard")
+        self.nav.b["dashboard"].setFocus()
+
+    def open(self, key):
+        """Show a page, building it the first time it is needed."""
+        if key not in self.pages:
+            cls = next(e[2] for e in PAGES if e and e[0] == key)
+            self.pages[key] = cls(self.ctx)
+            self.stack.addWidget(self.pages[key])
+        page = self.pages[key]
+        if self.now is not page:
+            if self.now:
+                self.now.left()
+            self.now = page
+            self.stack.setCurrentWidget(page)
+            self.nav.select(key)
+            page.entered()
+        return page
+
+    def flip_mode(self):
+        self.ctx.set_mode("light" if D.dark else "dark")
+
+    def zoom(self):
+        self.showNormal() if self.isMaximized() else self.showMaximized()
+        self.root.corner = 0 if self.isMaximized() or not self.rounded else 18
+
+    def closeEvent(self, e):
+        if self.now:
+            self.now.left()
+        if not self.isMaximized():
+            self.ctx.settings.put("window", [self.width(), self.height()])
+        super().closeEvent(e)

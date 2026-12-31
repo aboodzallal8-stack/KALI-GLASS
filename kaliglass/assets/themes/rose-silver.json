@@ -1,0 +1,19 @@
+{
+  "id": "rose-silver",
+  "name": "Rose Silver",
+  "name_ar": "فضي وردي",
+  "mode": "light",
+  "accent": "#c23a78",
+  "accent2": "#7d8797",
+  "backdrop": [
+    "#f4f0f3",
+    "#e3c8d6",
+    "#c9cfd9",
+    "#ffffff"
+  ],
+  "tint": "#fdfbfd",
+  "opacity": 62,
+  "radius": 24,
+  "wallpaper": "mesh",
+  "seed": 11
+}

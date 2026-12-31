@@ -1,0 +1,19 @@
+{
+  "id": "crimson-tide",
+  "name": "Crimson Tide",
+  "name_ar": "المد القرمزي",
+  "mode": "dark",
+  "accent": "#ff8290",
+  "accent2": "#ffc46b",
+  "backdrop": [
+    "#14060c",
+    "#4d0f22",
+    "#a3213a",
+    "#ef7f74"
+  ],
+  "tint": "#200c14",
+  "opacity": 60,
+  "radius": 16,
+  "wallpaper": "rings",
+  "seed": 13
+}

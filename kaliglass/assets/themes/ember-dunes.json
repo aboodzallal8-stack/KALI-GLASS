@@ -1,0 +1,19 @@
+{
+  "id": "ember-dunes",
+  "name": "Ember Dunes",
+  "name_ar": "كثبان الجمر",
+  "mode": "dark",
+  "accent": "#ffb35c",
+  "accent2": "#ff7a66",
+  "backdrop": [
+    "#1a0d1d",
+    "#5a2340",
+    "#b4532a",
+    "#f0a35a"
+  ],
+  "tint": "#211320",
+  "opacity": 60,
+  "radius": 18,
+  "wallpaper": "dunes",
+  "seed": 5
+}

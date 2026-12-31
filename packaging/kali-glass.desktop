@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=KALI GLASS
+GenericName=Desktop customization
+GenericName[ar]=تخصيص سطح المكتب
+Comment=Liquid Glass themes, wallpapers, effects and Roblox flags
+Comment[ar]=ثيمات زجاجية وخلفيات ومؤثرات وإعدادات روبلوكس
+Exec=kali-glass
+Icon=kali-glass
+Terminal=false
+Categories=Settings;DesktopSettings;Qt;
+Keywords=theme;wallpaper;xfce;glass;blur;roblox;fastflag;
+StartupWMClass=kali-glass
+StartupNotify=true

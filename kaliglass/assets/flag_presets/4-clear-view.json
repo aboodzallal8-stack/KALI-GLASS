@@ -1,0 +1,11 @@
+{
+  "name": "Clear view",
+  "name_ar": "رؤية واضحة",
+  "note": "No grass and a plain sky. Quality stays under your control.",
+  "flags": {
+    "FFlagDebugSkyGray": true,
+    "FIntFRMMaxGrassDistance": 0,
+    "FIntFRMMinGrassDistance": 0,
+    "FIntGrassMovementReducedMotionFactor": 0
+  }
+}

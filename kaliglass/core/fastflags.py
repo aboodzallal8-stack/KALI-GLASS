@@ -1,0 +1,429 @@
+"""Roblox FastFlags: catalog, JSON-with-comments handling, targets, presets and comparison.
+
+Written from scratch for Linux. It edits documented configuration files only and never touches a running Roblox process.
+"""
+import json
+import re
+import shutil
+import subprocess
+import time
+import urllib.request
+from pathlib import Path
+
+import psutil
+
+from .util import ASSETS, config_home, data_dir, home, log, run, slug, write_atomic, write_json
+
+T = lambda s: s
+FLAG_NAME = re.compile(r"(?:D|S)?F(?:Flag|Int|String|Log)[A-Za-z0-9_]{2,120}")
+LIVE_URL = "https://clientsettingscdn.roblox.com/v2/settings/secured-settings/PCDesktopClient"
+SOBER = "org.vinegarhq.Sober"
+MAX_FILE = 5_000_000
+
+
+def catalog():
+    return json.loads((ASSETS / "flags.json").read_text("utf-8"))
+
+
+def kind_of(name):
+    m = re.match(r"(?:D|S)?F(Flag|Int|String|Log)", name)
+    return {"Flag": "bool", "Int": "int", "Log": "int", "String": "text"}.get(m[1]) if m else None
+
+
+# --------------------------------------------------------------- allowlist
+def _live_file():
+    return data_dir() / "allowlist.json"
+
+
+def allowlist():
+    """(names, date or None). The copy fetched from Roblox wins over the one shipped with the app."""
+    try:
+        d = json.loads(_live_file().read_text("utf-8"))
+        names = {n for n in d["flags"] if FLAG_NAME.fullmatch(n)}
+        if names:
+            return names, d["date"]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return {f["name"] for f in catalog()["flags"]}, None
+
+
+def fetch_allowlist(url=LIVE_URL):
+    """Ask Roblox for its current list. Only runs when the user presses the button."""
+    req = urllib.request.Request(url, headers={"User-Agent": "KaliGlass/1.0"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        data = json.loads(r.read(MAX_FILE))
+    found = set()
+
+    def walk(x):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                walk(k)
+                walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+        elif isinstance(x, str):
+            found.update(p for p in re.split(r"[\s,;]+", x) if FLAG_NAME.fullmatch(p))
+    walk(data)
+    if not found:
+        raise ValueError(T("Roblox answered, but the answer holds no flag names. The built-in list stays in use."))
+    write_json(_live_file(), {"date": time.strftime("%Y-%m-%d"), "flags": sorted(found)})
+    return found
+
+
+# --------------------------------------------------------------- JSON with comments
+def blank_comments(text):
+    """Replace // and /* */ comments and trailing commas with spaces, so every offset stays the same."""
+    out, i, n = list(text), 0, len(text)
+    while i < n:
+        if text[i] == '"':
+            i += 1
+            while i < n and text[i] != '"':
+                i += 2 if text[i] == "\\" else 1
+            i += 1
+        elif text.startswith("//", i) or text.startswith("/*", i):
+            if text[i + 1] == "/":
+                end = text.find("\n", i)
+                end = n if end < 0 else end
+            else:
+                end = text.find("*/", i + 2)
+                if end < 0:
+                    raise ValueError("A /* comment is never closed")
+                end += 2
+            for k in range(i, end):
+                if out[k] != "\n":
+                    out[k] = " "
+            i = end
+        else:
+            i += 1
+    text, i = "".join(out), 0
+    while i < n:   # trailing commas, outside strings only
+        if text[i] == '"':
+            i += 1
+            while i < n and text[i] != '"':
+                i += 2 if text[i] == "\\" else 1
+        elif text[i] == "," and re.match(r"\s*[}\]]", text[i + 1:i + 1 + 100_000]):
+            out[i] = " "
+        i += 1
+    return "".join(out)
+
+
+def _no_twins(pairs):
+    d = {}
+    for k, v in pairs:
+        if k in d:
+            raise ValueError(f'"{k}" appears twice')
+        d[k] = v
+    return d
+
+
+def parse(text, strict=True):
+    """Parse JSON or JSON with comments. Raises ValueError that names the line."""
+    try:
+        return json.loads(blank_comments(text.lstrip("\ufeff")), object_pairs_hook=_no_twins if strict else None)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"Line {e.lineno}, column {e.colno}: {e.msg}") from None
+    except RecursionError:
+        raise ValueError("The JSON is nested too deeply") from None
+
+
+def member_span(text, name):
+    """Offsets of the value of a top-level key, or None."""
+    clean, dec = blank_comments(text), json.JSONDecoder()
+    ws = re.compile(r"\s*")
+    i = clean.index("{") + 1
+    while True:
+        i = ws.match(clean, i).end()
+        if clean[i] == "}":
+            return None
+        key, i = dec.raw_decode(clean, i)
+        i = ws.match(clean, i).end() + 1          # the colon
+        i = ws.match(clean, i).end()
+        _, end = dec.raw_decode(clean, i)
+        if key == name:
+            return i, end
+        i = ws.match(clean, end).end()
+        if clean[i] == ",":
+            i += 1
+
+
+def replace_member(text, name, value):
+    """Change one top-level value and leave every other character, comments included, as it was."""
+    if not isinstance(parse(text, strict=False), dict):
+        raise ValueError(T("The file does not hold a JSON object"))
+    body = json.dumps(value, indent=4, ensure_ascii=False).replace("\n", "\n    ")
+    span = member_span(text, name)
+    if span:
+        return text[:span[0]] + body + text[span[1]:]
+    at = blank_comments(text).index("{") + 1
+    rest = "" if blank_comments(text)[at:].strip() == "}" else ","
+    return f'{text[:at]}\n    "{name}": {body}{rest}{text[at:]}'
+
+
+# --------------------------------------------------------------- values
+def check(flags):
+    """Raise ValueError when something is not a flag table; return warnings for what will simply not work."""
+    if not isinstance(flags, dict):
+        raise ValueError(T("Flags must be a JSON object: { \"FlagName\": value }"))
+    known, warn = {f["name"]: f for f in catalog()["flags"]}, []
+    allowed = allowlist()[0]
+    for k, v in flags.items():
+        if isinstance(v, (dict, list)) or v is None:
+            raise ValueError(f"{k}: the value must be true, false, a number or text")
+        if not FLAG_NAME.fullmatch(k):
+            warn.append((k, T("This is not a FastFlag name.")))
+            continue
+        if k not in allowed:
+            warn.append((k, T("Not on Roblox's allowlist, so Roblox ignores it.")))
+        kind, s = kind_of(k), str(v).strip().lower()
+        if kind == "bool" and s not in ("true", "false"):
+            warn.append((k, T("Should be true or false.")))
+        elif kind == "int" and not (k == "FIntGrassMovementReducedMotionFactor" and s in ("true", "false")):   # Sober documents it as true/false
+            if not re.fullmatch(r"-?\d+", s):
+                warn.append((k, T("Should be a whole number.")))
+            elif k in known and "min" in known[k] and not known[k]["min"] <= int(s) <= known[k]["max"]:
+                warn.append((k, f"{known[k]['min']} - {known[k]['max']}"))
+    return warn
+
+
+def diff(old, new):
+    """[(name, old or None, new or None)] for flags that differ."""
+    return [(k, old.get(k), new.get(k)) for k in sorted(old.keys() | new.keys())
+            if k not in old or k not in new or old[k] != new[k] or type(old[k]) is not type(new[k])]
+
+
+# --------------------------------------------------------------- targets
+class SoberTarget:
+    id, label = "sober", "Sober"
+    flatpak = SOBER
+
+    @property
+    def path(self):
+        return home() / ".var/app" / SOBER / "config/sober/config.json"
+
+    def problem(self):
+        if self.path.is_file():
+            return ""
+        if (home() / ".var/app" / SOBER).is_dir() or (shutil.which("flatpak") and run("flatpak", "info", SOBER)[0]):
+            return T("Sober is installed but has no settings file yet. Open Sober once, then come back.")
+        return T("Sober, the app that runs Roblox on Linux, is not installed.")
+
+    def running(self):
+        for p in psutil.process_iter(["name", "cmdline"]):
+            if (p.info["name"] or "") in (self.id, f"{self.id}_services") or any(self.flatpak in a for a in (p.info["cmdline"] or [])[:6]):
+                return True
+        return False
+
+    def _text(self):
+        if self.path.stat().st_size > MAX_FILE:
+            raise ValueError(T("The file is too large to be a settings file"))
+        return self.path.read_text("utf-8")
+
+    def read(self):
+        data = parse(self._text(), strict=False)
+        flags = data.get("fflags", {}) if isinstance(data, dict) else None
+        if not isinstance(flags, dict):
+            raise ValueError(T("The \"fflags\" section of Sober's settings is damaged"))
+        return flags
+
+    def render(self, flags):
+        return replace_member(self._text(), "fflags", flags)
+
+    def write(self, flags):
+        check(flags)
+        write_atomic(self.path, self.render(flags))
+        if self.read() != flags:
+            raise OSError(T("The file did not keep the new flags"))
+
+
+    def stop(self):
+        """Close Roblox and wait until it is really gone, so it cannot write over the new settings."""
+        run("flatpak", "kill", self.flatpak)
+        for _ in range(40):
+            if not self.running():
+                return True
+            time.sleep(.2)
+        return False
+
+    def start(self):
+        if not shutil.which("flatpak"):
+            raise OSError(T("flatpak is not installed, so Roblox cannot be started from here."))
+        subprocess.Popen(["flatpak", "run", self.flatpak], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+    # --- Sober's own options ------------------------------------------------
+    def option(self, name, default):
+        data = parse(self._text(), strict=False)
+        v = data.get(name, default) if isinstance(data, dict) else default
+        return v if type(v) is type(default) else default
+
+    def set_option(self, name, value):
+        write_atomic(self.path, replace_member(self._text(), name, value))
+        if self.option(name, value) != value:
+            raise OSError(T("The file did not keep the new value"))
+
+
+class MocktailTarget(SoberTarget):
+    """The runtime Masterstrap uses on Linux. Its flags are a plain JSON file with text values."""
+    id, label, flatpak = "mocktail", "Mocktail", "space.bigrat.mocktail"
+
+    @property
+    def path(self):
+        inside = home() / ".var/app" / self.flatpak
+        return (inside / "config" if inside.is_dir() else config_home()) / "mocktail" / "fflags.json"
+
+    def problem(self):
+        native = shutil.which("mocktail") or (config_home() / "mocktail").is_dir()
+        if self.path.parent.is_dir() or (home() / ".var/app" / self.flatpak).is_dir() or native:
+            return ""
+        return T("Mocktail, which Masterstrap uses to run Roblox, is not installed.")
+
+    def read(self):
+        if not self.path.exists():
+            return {}
+        flags = parse(self._text(), strict=False)
+        check(flags)
+        return {k: natural(k, v) for k, v in flags.items()}
+
+    def render(self, flags):
+        return json.dumps({k: str(v) for k, v in flags.items()}, indent=4, ensure_ascii=False) + "\n"
+
+    def write(self, flags):
+        check(flags)
+        write_atomic(self.path, self.render(flags))
+        if self.read() != {k: natural(k, v) for k, v in flags.items()}:
+            raise OSError(T("The file did not keep the new flags"))
+
+    def start(self):
+        if shutil.which("flatpak") and (home() / ".var/app" / self.flatpak).is_dir():
+            return super().start()
+        if not shutil.which("mocktail"):
+            raise OSError(T("Mocktail's program was not found. Start Roblox from Masterstrap."))
+        subprocess.Popen(["mocktail"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def natural(name, v):
+    """'True' and '120' as other tools write them -> true and 120."""
+    s = str(v).strip()
+    if kind_of(name) == "bool" and s.lower() in ("true", "false"):
+        return s.lower() == "true"
+    return int(s) if kind_of(name) == "int" and re.fullmatch(r"-?\d+", s) else v
+
+
+class FileTarget(SoberTarget):
+    """A plain ClientAppSettings.json chosen by the user, for Roblox under Wine or on another computer."""
+    id, label = "file", "ClientAppSettings.json"
+
+    def __init__(self, path=""):
+        self._path = path
+
+    @property
+    def path(self):
+        return Path(self._path)
+
+    def problem(self):
+        if not self._path:
+            return T("Choose a ClientAppSettings.json file first.")
+        return "" if self.path.parent.is_dir() else T("The folder of this file no longer exists.")
+
+    def running(self):
+        return False
+
+    def start(self):
+        raise OSError(T("This is only a file. Start Roblox yourself."))
+
+    def read(self):
+        if not self.path.exists():
+            return {}
+        flags = parse(self._text(), strict=False)
+        check(flags)
+        return flags
+
+    def render(self, flags):
+        return json.dumps(flags, indent=4, ensure_ascii=False) + "\n"
+
+    def write(self, flags):
+        if self.path.exists():   # this file is outside the app's backups, so keep a copy beside it
+            shutil.copy2(self.path, self.path.with_name(self.path.name + ".bak"))
+        super().write(flags)
+
+
+def target(settings):
+    if settings["flag_target"] == "file":
+        return FileTarget(settings["flag_custom_path"])
+    return MocktailTarget() if settings["flag_target"] == "mocktail" else SoberTarget()
+
+
+# --------------------------------------------------------------- take all flags out, bring them back
+def _shelf(tg):
+    return data_dir() / f"flags-put-away-{tg.id}.json"
+
+
+def put_away(tg):
+    """The flags taken out earlier, or None."""
+    try:
+        flags = json.loads(_shelf(tg).read_text("utf-8"))
+        check(flags)
+        return flags or None
+    except (OSError, ValueError):
+        return None
+
+
+def take_out(tg):
+    flags = tg.read()
+    if not flags:
+        raise ValueError(T("Roblox has no flags right now"))
+    write_json(_shelf(tg), flags)            # kept first, removed second
+    tg.write({})
+    return flags
+
+
+def bring_back(tg):
+    """Flags set in the meantime win over the ones brought back."""
+    flags = put_away(tg)
+    if not flags:
+        raise ValueError(T("No flags were put away"))
+    tg.write({**flags, **tg.read()})
+    _shelf(tg).unlink(missing_ok=True)
+    return flags
+
+# --------------------------------------------------------------- presets
+def presets_dir():
+    return data_dir() / "flag-presets"
+
+
+def parse_preset(data, fallback="Imported"):
+    """Accept our preset files and plain flag tables from other tools."""
+    if isinstance(data, dict) and isinstance(data.get("flags"), dict):
+        flags, name = data["flags"], data.get("name")
+    else:
+        flags, name = data, None
+    check(flags)
+    name = re.sub(r"[\x00-\x1f]", "", name).strip()[:60] if isinstance(name, str) else ""
+    note = data.get("note", "") if flags is not data else ""
+    return {"name": name or fallback, "name_ar": data.get("name_ar", "") if flags is not data and isinstance(data.get("name_ar", ""), str) else "",
+            "note": note if isinstance(note, str) else "", "flags": flags}
+
+
+def presets():
+    out = []
+    for folder, builtin in ((ASSETS / "flag_presets", True), (presets_dir(), False)):
+        for f in sorted(folder.glob("*.json")) if folder.is_dir() else ():
+            try:
+                out.append({**parse_preset(parse(f.read_text("utf-8")), f.stem), "id": f.stem, "builtin": builtin})
+            except (OSError, ValueError) as e:
+                log.warning("skipping preset %s: %s", f, e)
+    return out
+
+
+def save_preset(name, flags):
+    check(flags)
+    base, n = slug(name)[:60], 2
+    pid = base
+    while (presets_dir() / f"{pid}.json").exists():
+        pid, n = f"{base}-{n}", n + 1
+    write_json(presets_dir() / f"{pid}.json", {"name": name.strip()[:60], "flags": flags})
+    return pid
+
+
+def delete_preset(pid):
+    (presets_dir() / f"{Path(pid).name}.json").unlink(missing_ok=True)

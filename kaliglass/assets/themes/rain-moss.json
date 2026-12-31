@@ -1,0 +1,19 @@
+{
+  "id": "rain-moss",
+  "name": "Rain Moss",
+  "name_ar": "طحلب المطر",
+  "mode": "dark",
+  "accent": "#bfe07a",
+  "accent2": "#6fd0b4",
+  "backdrop": [
+    "#0a140d",
+    "#1d3f28",
+    "#4b7a3a",
+    "#b6cf7c"
+  ],
+  "tint": "#101d14",
+  "opacity": 60,
+  "radius": 14,
+  "wallpaper": "dunes",
+  "seed": 17
+}

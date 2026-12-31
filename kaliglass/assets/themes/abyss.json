@@ -1,0 +1,19 @@
+{
+  "id": "abyss",
+  "name": "Abyss",
+  "name_ar": "الأعماق",
+  "mode": "dark",
+  "accent": "#5cc8f2",
+  "accent2": "#ff9e7a",
+  "backdrop": [
+    "#04121f",
+    "#0b3a5b",
+    "#137a9c",
+    "#7fd6e0"
+  ],
+  "tint": "#0a1c2b",
+  "opacity": 58,
+  "radius": 20,
+  "wallpaper": "ribbons",
+  "seed": 7
+}

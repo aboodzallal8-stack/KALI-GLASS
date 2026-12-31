@@ -1,0 +1,295 @@
+"""Drives the real windows offscreen: every page, every button, both languages."""
+import json
+
+import pytest
+from conftest import pump
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QAbstractButton, QCheckBox, QComboBox, QLabel, QLineEdit, QSlider, QTableWidget
+
+from kaliglass.core import backup, effects, fastflags as ff, perf, themes
+from kaliglass.ui import glass, i18n
+from kaliglass.ui.glass import D
+from kaliglass.ui.window import PAGES, Context, Window
+
+KEYS = [e[0] for e in PAGES if e]
+
+
+@pytest.fixture
+def make(home, app, monkeypatch):
+    import kaliglass.ui.pages.flags as F
+    import kaliglass.ui.pages.keep as K
+    import kaliglass.ui.pages.look as L
+    import kaliglass.ui.pages.system as S
+    import kaliglass.ui.pages.more as M
+    from kaliglass.core import clean, services, shellctl, update
+    calls = []
+    for mod, name, out in ((clean, "sweep_system", (True, "")), (services, "switch", (True, "")), (update, "auto", None), (shellctl, "start", (True, "")), (shellctl, "stop", (True, "")),
+                           (M.live, "find_city", {"city": "Riyadh", "lat": 1.0, "lon": 2.0}), (ff.SoberTarget, "start", None)):
+        monkeypatch.setattr(mod, name, lambda *a, name=name, out=out, **k: calls.append(name) or out)
+    monkeypatch.setattr(Context, "restart", lambda self: None)
+    for m in (F, K, L, M, S):
+        monkeypatch.setattr(m, "confirm", lambda *a, **k: True)
+    for m in (F, K, L):
+        for fn in ("getSaveFileName", "getOpenFileName", "getOpenFileNames"):
+            monkeypatch.setattr(m.QFileDialog, fn, lambda *a, fn=fn, **k: ([] if fn.endswith("s") else "", ""))
+    monkeypatch.setattr(K.QDialog, "exec", lambda self: 0)
+    monkeypatch.setattr(K.QDesktopServices, "openUrl", lambda u: True)
+    monkeypatch.setattr(glass.QColorDialog, "getColor", lambda *a, **k: glass.QColor("#336699"))
+    monkeypatch.setattr(perf, "end_process", lambda pid, started: (True, ""))
+    monkeypatch.setattr(perf, "set_startup", lambda a, on: None)
+    monkeypatch.setattr(ff, "fetch_allowlist", lambda: {"FFlagDebugSkyGray"})
+    made = []
+
+    def go(lang="en", sober=False):
+        import sys
+        errors = []
+        monkeypatch.setattr(sys, "excepthook", lambda *a: errors.append(a))
+        if sober:
+            ff.write_atomic(ff.SoberTarget().path, '{\n  // note\n  "fflags": {}\n}\n')
+        c = Context()
+        c.settings["language"] = lang
+        c.settings["animations"] = D.animations = False
+        i18n.set_language(lang)
+        app.setLayoutDirection(Qt.RightToLeft if lang == "ar" else Qt.LeftToRight)
+        app.setStyleSheet(D.qss())
+        w = Window(c)
+        w.show()
+        w.errors, w.calls = errors, calls
+        made.append(c)
+        return w
+    yield go
+    for c in made:
+        c.window.close()
+        c.window.deleteLater()
+    pump(seconds=.1)
+    i18n.set_language("en")
+    app.setLayoutDirection(Qt.LeftToRight)
+
+
+def toast(w):
+    return w.ctx.window.toast.body.w.text()
+
+
+@pytest.mark.parametrize("lang", ["en", "ar"])
+def test_every_page_builds_and_fits(make, lang):
+    w = make(lang, sober=True)
+    for size in ((980, 620), (1500, 950)):
+        w.resize(*size)
+        for k in KEYS:
+            p = w.open(k)
+            pump(seconds=.25)
+            over = p.widget().width() - p.viewport().width()
+            assert over <= 1, f"{k} is {over}px too wide at {size}"
+            for l in p.findChildren(QLabel):
+                if l.isVisible() and l.text() and not l.wordWrap():
+                    assert l.width() >= l.sizeHint().width() - 2, (k, size, l.text())
+    assert not w.errors
+
+
+def test_no_english_left_in_arabic(make):
+    import re
+    w = make("ar")
+    bad = []
+    skip = re.compile(r"KALI GLASS|Sober|Linux|\d|FFlag|JSON|picom|XFCE|sudo|flatpak|English|[/_]|D?FInt|PID|–")
+    for k in KEYS:
+        p = w.open(k)
+        pump(seconds=.2)
+        roots = [p] if k != "performance" else [x for x in p.findChildren(QLabel) if not p.start.isAncestorOf(x)]
+        for l in (roots if k == "performance" else p.findChildren(QLabel)):
+            t = l.text().strip()
+            if t and re.search("[A-Za-z]{3}", t) and not re.search("[\u0600-\u06ff]", t) and not skip.search(t) and l.property("role") != "mono" and t != perf.machine()["host"]:
+                bad.append((k, t))
+        bad += [(k, b.text()) for b in p.findChildren(QAbstractButton) if re.search("[A-Za-z]{4}", b.text()) and not re.search("[\u0600-\u06ff]", b.text()) and not skip.search(b.text())]
+    assert not bad
+
+
+@pytest.mark.parametrize("lang", ["en", "ar"])
+def test_press_every_button(make, lang):
+    w = make(lang, sober=True)
+    ctx = w.ctx
+    pressed = 0
+    for k in KEYS:
+        for tab in ("browse", "play", "json", "presets", "compare") if k == "flags" else ("",):
+            seen = []
+            for _ in range(130):               # pages rebuild parts of themselves, so look again each time
+                page = ctx.window.open(k)
+                if tab:
+                    page.tabs.pick(tab)
+                    page.open_tab(tab)
+                if not seen:
+                    pump(seconds=.3)
+                b = next((b for b in page.findChildren(QAbstractButton) if b.isVisible() and b.isEnabled() and b not in seen), None)
+                if not b:
+                    break
+                assert b.accessibleName() or b.text() or b.toolTip(), f"a button on {k} has no name"
+                seen.append(b)
+                b.click()
+                pressed += 1
+                pump(seconds=.01)
+            pump(seconds=.2)
+            assert not w.errors, (k, w.errors)
+    assert pressed > 150
+
+
+def test_controls_have_names(make):
+    w = make()
+    for k in KEYS:
+        p = w.open(k)
+        pump(seconds=.2)
+        for c in p.findChildren(QLineEdit) + p.findChildren(QComboBox) + p.findChildren(QSlider) + p.findChildren(QTableWidget):
+            if c.isVisible() and c.objectName() != "qt_spinbox_lineedit" and not isinstance(c.parent(), QComboBox):
+                assert c.accessibleName(), (k, c)
+
+
+def test_readings_arrive(make):
+    w = make()
+    p = w.open("dashboard")
+    assert pump(lambda: p.m["mem"].text != "–" and p.m["cpu"].text != "–", 6)
+    assert len(p.tr["mem"].data) >= 1
+    q = w.open("performance")
+    assert not p.timer.isActive() and pump(lambda: q.table.rowCount() > 3, 6)
+    c = w.open("compat")
+    assert pump(lambda: len(c.items) > 7, 8)
+
+
+def test_flags_from_browse_to_sober(make):
+    w = make(sober=True)
+    p = w.open("flags")
+    r = p.rows["DFIntTextureQualityOverride"]
+    r.on.click()
+    r.v.n.setValue(3)
+    pump(lambda: p.draft == {"DFIntTextureQualityOverride": 3}, 2)
+    assert json.loads(p.ed.toPlainText()) == {"DFIntTextureQualityOverride": 3} and p.tab.rowCount() == 1
+    p.apply_b.click()
+    text = ff.SoberTarget().path.read_text()
+    assert ff.SoberTarget().read() == {"DFIntTextureQualityOverride": 3} and "// note" in text
+    assert not p.apply_b.isEnabled() and backup.entries()[0]["files"].count("sober") == 1
+    p.ed.setPlainText('{\n"FFlagDebugSkyGray": tru\n}')
+    assert pump(lambda: not p.valid, 2) and not p.apply_b.isEnabled() and "Line 2" in p.verdict.w.text()
+    p.ed.setPlainText('{"FFlagDebugSkyGray": true, "FFlagInvented": true}')
+    assert pump(lambda: p.valid and "FFlagInvented" in p.rows, 2)
+    assert "FFlagInvented" in p.verdict.w.text() and p.rows["FFlagDebugSkyGray"].on.isChecked()
+    p.find.setText("sky")
+    shown = [n for n, x in p.rows.items() if not x.isHidden()]
+    assert shown == ["FFlagDebugSkyGray"]
+
+
+def test_flag_import_and_presets(make, home):
+    w = make(sober=True)
+    p = w.open("flags")
+    f = home / "in.json"
+    f.write_text('{"FFlagDebugSkyGray": "True"}')
+    p.import_file(str(f))
+    assert p.draft == {"FFlagDebugSkyGray": "True"} and p.rows["FFlagDebugSkyGray"].on.isChecked()
+    f.write_text("[1]")
+    p.import_file(str(f))
+    assert p.draft == {"FFlagDebugSkyGray": "True"}
+    p.save_as.setText("Mine")
+    p.save_preset()
+    assert any(x["name"] == "Mine" for x in ff.presets())
+    p.set_file(str(home / "ClientAppSettings.json"))
+    p.apply_b.click()
+    assert json.loads((home / "ClientAppSettings.json").read_text()) == {"FFlagDebugSkyGray": "True"}
+
+
+def test_start_button_writes_flags_first(make):
+    w = make(sober=True)
+    p = w.open("flags")
+    p.set_draft({"FFlagDebugSkyGray": True})
+    p.play_b.click()
+    assert ff.SoberTarget().read() == {"FFlagDebugSkyGray": True} and w.calls == ["start"]
+    p.away_b.click()
+    assert ff.SoberTarget().read() == {} and p.draft == {} and "(1)" in p.away_b.text()
+    p.away_b.click()
+    assert ff.SoberTarget().read() == p.draft == {"FFlagDebugSkyGray": True}
+
+
+def test_speed_tab_changes_sober(make):
+    w = make(sober=True)
+    p = w.open("flags")
+    p.tabs.pick("play")
+    p.open_tab("play")
+    assert pump(lambda: p.speed.findChildren(QComboBox), 5)
+    p.sober("graphics_optimization_mode", "performance")
+    assert ff.SoberTarget().option("graphics_optimization_mode", "") == "performance"
+    pump(seconds=.3)
+    assert not w.errors
+
+
+def test_draft_survives_restart(make):
+    w = make(sober=True)
+    w.open("flags").set_draft({"FFlagDebugSkyGray": True})
+    assert Context().settings["flag_draft"] == {"FFlagDebugSkyGray": True}
+
+
+def test_studio_saves_and_edits_in_place(make):
+    w = make()
+    p = w.open("studio")
+    p.begin(w.ctx.themes["frost"])
+    p.name.setText("Ice")
+    p.put(name="Ice", radius=9)
+    p.save()
+    mine = [t for t in themes.load_all().values() if not t.builtin]
+    assert len(mine) == 1 and mine[0].radius == 9 and w.ctx.theme_raw.id == mine[0].id
+    w.open("themes").choose(w.ctx.themes[mine[0].id])
+    w.open("themes").edit()
+    p.put(radius=11)
+    p.save()
+    mine = [t for t in themes.load_all().values() if not t.builtin]
+    assert len(mine) == 1 and mine[0].radius == 11
+    w.open("themes").delete()
+    assert w.ctx.theme_raw.id == "abyss"
+
+
+def test_theme_import_refuses_rubbish(make, home):
+    w = make()
+    p = w.open("themes")
+    f = home / "t.json"
+    f.write_text('{"name": "X"}')
+    p.import_file(str(f))
+    assert "must be" in toast(w) and all(t.builtin for t in themes.load_all().values())
+
+
+def test_language_switch_rebuilds(make, app):
+    w = make()
+    w.ctx.set_language("ar")
+    assert app.layoutDirection() == Qt.RightToLeft and w.ctx.window is not w
+    assert w.ctx.window.pages["settings"].findChildren(QLabel)[0].text() == "الإعدادات"
+    w.ctx.set_language("en")
+    pump(seconds=.2)
+
+
+def test_search_goes_places(make):
+    w = make()
+    w.search.index()
+    w.search.go("Backup")
+    assert w.now is w.pages["backup"]
+    w.search.go("Gray sky  (FFlagDebugSkyGray)")
+    assert w.now is w.pages["flags"] and w.now.find.text() == "FFlagDebugSkyGray"
+    pump(seconds=.1)
+    w.search.setFocus()
+    QTest.keyClicks(w.search, "Theme: Reef")
+    QTest.keyClick(w.search, Qt.Key_Return)
+    assert w.now is w.pages["themes"] and w.now.chosen.id == "reef"
+
+
+def test_unsupported_desktop_says_so(make):
+    w = make()
+    assert not w.open("themes").apply.isEnabled() and not w.open("wallpaper").go.isEnabled()
+    assert effects.problem(w.ctx.backend)
+    texts = [l.text() for l in w.open("windows").findChildren(QLabel)]
+    assert any("No supported desktop session" in x for x in texts)
+
+
+def test_checkbox_and_wheel_do_not_change_settings(make):
+    from PySide6.QtCore import QPoint, QPointF
+    from PySide6.QtGui import QWheelEvent
+    w = make()
+    s = w.open("settings").findChildren(QSlider)[0]
+    v = s.value()
+    w.ctx.window.centralWidget().window()
+    from PySide6.QtWidgets import QApplication
+    QApplication.sendEvent(s, QWheelEvent(QPointF(5, 5), s.mapToGlobal(QPointF(5, 5)), QPoint(0, 0), QPoint(0, 240), Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False))
+    assert s.value() == v
+    assert w.open("themes").findChildren(QCheckBox) == []      # nothing to tick without a supported desktop
