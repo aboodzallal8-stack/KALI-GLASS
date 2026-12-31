@@ -57,7 +57,9 @@ with zipfile.ZipFile("release/kali-glass-app.zip", "w", zipfile.ZIP_DEFLATED) as
             for f in sorted(files):
                 z.write(os.path.join(folder, f))
 raw = open("release/kali-glass-app.zip", "rb").read()
-json.dump({"version": sys.argv[1], "sha256": hashlib.sha256(raw).hexdigest()}, open("release/version.json", "w"), indent=1)
+name = f"kali-glass-app-{sys.argv[1]}.zip"
+open("release/" + name, "wb").write(raw)          # kali-glass-app.zip stays for versions up to 1.3.0
+json.dump({"version": sys.argv[1], "file": name, "sha256": hashlib.sha256(raw).hexdigest()}, open("release/version.json", "w"), indent=1)
 EOF
 cp dist/KALI_GLASS.deb release/
 

@@ -65,6 +65,8 @@ def latest():
     d = json.loads(_get("version.json", 20_000))
     if not isinstance(d, dict) or not number(d.get("version")) or not re.fullmatch(r"[0-9a-f]{64}", str(d.get("sha256"))):
         raise ValueError(T("The update information is damaged"))
+    if not re.fullmatch(r"kali-glass-app[\w.-]*\.zip", str(d.get("file", "kali-glass-app.zip"))):
+        raise ValueError(T("The update information is damaged"))
     return d
 
 
@@ -77,7 +79,7 @@ def have():
 def fetch(info):
     """Download, verify, unpack beside the old copy, start it once as a test, then switch."""
     v = info["version"]
-    raw = _get("kali-glass-app.zip")
+    raw = _get(info.get("file") or "kali-glass-app.zip")        # a name of its own per version: GitHub keeps handing out an old file for minutes
     if hashlib.sha256(raw).hexdigest() != info["sha256"]:
         raise OSError(T("The download is damaged. Try again later."))
     folder, tmp = data_dir() / f"app-{v}", data_dir() / f"app-{v}.new"

@@ -65,7 +65,7 @@ Keyboard: `Ctrl+K` searches everything, `Ctrl+1` to `Ctrl+9` open pages, `Ctrl+Q
 
 ## Updates
 
-The app looks at `release/version.json` in this repository when it starts and every six hours. A newer version is downloaded to `~/.local/share/kali-glass`, checked against its SHA-256, started once as a test, and used from the next start. No password is needed. `kali-glass --safe` always opens the installed version. To publish an update: raise `__version__`, run `packaging/build.sh`, commit and push.
+The app looks at `release/version.json` in this repository when it starts and every six hours. A newer version is downloaded to `~/.local/share/kali-glass`, checked against its SHA-256, started once as a test, and used from the next start. No password is needed. `kali-glass --safe` always opens the installed version. To publish an update: raise `__version__`, run `packaging/build.sh`, commit and push. Push `release/version.json` last, at least five minutes after the other files, because GitHub hands out old copies for that long.
 
 ## What is supported
 
