@@ -205,6 +205,18 @@ def test_start_button_writes_flags_first(make):
     assert ff.SoberTarget().read() == p.draft == {"FFlagDebugSkyGray": True}
 
 
+def test_message_shows_all_of_its_text(make):
+    w = make()
+    box = w.ctx.window.toast
+    long = "Something went wrong with a rather long explanation: '/home/someone/.local/share/kali-glass/app-1.2.0' " * 2
+    for text in ("Short", long, "Short", "FileNotFoundError: [Errno 2] No such file or directory", long):
+        box.show_text(text, "no")
+        pump(seconds=.1)
+        lab = box.body.w
+        need = lab.fontMetrics().boundingRect(0, 0, lab.width(), 9999, Qt.TextWordWrap | Qt.TextWrapAnywhere, text)
+        assert need.width() <= lab.width() + 1 and need.height() <= lab.height() + 1, text
+
+
 def test_easy_mode_sets_everything_in_one_click(make):
     w = make(sober=True)
     p = w.open("flags")

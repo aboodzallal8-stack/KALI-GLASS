@@ -10,7 +10,6 @@ import sys
 import urllib.error
 import urllib.request
 import zipfile
-from pathlib import Path
 
 from .. import __version__
 from .util import data_dir, log, write_json
@@ -97,11 +96,9 @@ def fetch(info):
         raise OSError(T("The new version does not start on this computer, so the present one stays."))
     shutil.rmtree(folder, ignore_errors=True)
     tmp.rename(folder)
-    old = installed()
     write_json(pointer(), {"version": v})
-    keep = {folder, Path(old[1]) if old else folder}
     for d in data_dir().glob("app-*"):
-        if d not in keep:
+        if d != folder and number(d.name[4:]) < number(__version__):          # never the copy that is running this
             shutil.rmtree(d, ignore_errors=True)
     log.info("updated to %s", v)
     return v

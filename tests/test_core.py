@@ -580,6 +580,17 @@ def test_update_is_fetched_tested_and_used(home, github):
     assert "KALI GLASS 9.0.0" in run("--check") and "9.0.0" not in run("--safe", "--check")
 
 
+def test_update_leaves_the_running_copy_alone(home, github, monkeypatch):
+    from kaliglass.core import update
+    for v in ("8.0.0", "9.0.0"):
+        github(v)
+        update.auto()
+        monkeypatch.setattr(update, "__version__", v)          # that copy is the one running now
+    github("9.1.0")
+    assert update.auto() == "9.1.0"
+    assert {d.name for d in (home / ".local/share/kali-glass").glob("app-*")} == {"app-9.0.0", "app-9.1.0"}
+
+
 def test_bad_updates_change_nothing(home, github):
     from kaliglass.core import update
     github("9.0.0", break_it=True)

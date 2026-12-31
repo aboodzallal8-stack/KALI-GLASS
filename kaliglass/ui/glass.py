@@ -816,19 +816,13 @@ class Toast(QFrame):
         self.hide()
 
     def show_text(self, text, kind="yes"):
-        self.body.w.setWordWrap(False)
+        lab, frame = self.body.w, 62                 # margins, icon and gap beside the text
+        lab.setWordWrap(True)
+        lab.ensurePolished()
         self.body.put(kind, text)
-        self.setMinimumWidth(0)
-        limit = min(620, self.parent().width() - 80)
-        if self.sizeHint().width() > limit:
-            self.body.w.setWordWrap(True)
-            self.setFixedWidth(limit)
-            self.setFixedHeight(self.body.w.heightForWidth(limit - 60) + 24)
-        else:
-            self.setMaximumWidth(limit)
-            self.setMaximumHeight(16777215)
-            self.setMinimumHeight(0)
-            self.adjustSize()
+        room = max(120, min(620, self.parent().width() - 80) - frame)
+        need = lab.fontMetrics().boundingRect(0, 0, room, 9999, Qt.TextWordWrap | Qt.TextWrapAnywhere, text)
+        self.setFixedSize(min(room, need.width() + 4) + frame, need.height() + 26)
         self.setAccessibleName(text)
         end = QPoint((self.parent().width() - self.width()) // 2, self.parent().height() - self.height() - 26)
         self.move(end)
