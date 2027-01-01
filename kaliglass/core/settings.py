@@ -15,6 +15,10 @@ DEFAULTS = {
     "flag_target": "sober",
     "flag_custom_path": "",
     "flag_draft": None,
+    "map_flags": {},           # {map: preset} used instead of your own flags on that map
+    "map_left": [],            # flags of such a set that are still in Sober's file
+    "rejoin": False,           # open the same server again when the connection is lost
+    "shader": {"style": "", "strength": 70, "sharp": 0},
     "flags_off": {},           # switched off but not forgotten, with their values
     "wallpapers": [],
     "picom": {},

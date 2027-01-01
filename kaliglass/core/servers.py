@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from .. import __version__
 from . import perf, regions, roblox, shellctl
-from .fastflags import MocktailTarget, SoberTarget, parse, runner
+from .fastflags import MocktailTarget, SoberTarget, parse, presets, runner
 from .util import cache_dir, data_dir, data_home, home, log, run, write_atomic, write_json
 
 T = lambda s: s
@@ -275,7 +275,7 @@ class Log:
     """Follows the log of one run, reading only what was added since the last look."""
 
     def __init__(self, since):
-        self.since, self.path, self.at, self.rest, self.joined, self.awake, self.flags = since, None, 0, "", [], 0, None
+        self.since, self.path, self.at, self.rest, self.joined, self.awake, self.flags, self.lost = since, None, 0, "", [], 0, None, False
 
     def look(self):
         folders = home() / ".var/app/org.vinegarhq.Sober/data/sober/sober_logs", home() / ".local/state/mocktail/logs/sessions"
@@ -293,6 +293,9 @@ class Log:
         self.flags = loaded(lines) if self.flags is None else self.flags
         if not self.awake and "[FLog::" in lines:
             self.awake = time.time()          # Roblox itself runs now, not the download before it
+        ends = [m[0] for m in re.finditer(r"Joining game '|Lost connection to the game server|Sending disconnect with reason: 277\b", lines)]
+        if ends:                                  # only a broken line to the server; being kicked, idle or leaving is something else
+            self.lost = not ends[-1].startswith("Joining")
         joins(lines, self.joined)
         return self.joined
 
@@ -309,12 +312,25 @@ def say(text):
     log.info("server finder: %s", text)
 
 
-def keep_flags(wanted):
-    """Your flags again, in case Sober or another tool took them out since you pressed apply. Flags others added stay."""
-    for tg in (SoberTarget(), MocktailTarget()) if wanted else ():
-        if not tg.problem() and not tg.running() and (now := tg.read()) != {**now, **wanted}:
-            log.info("putting the flags back into %s", tg.label)
-            tg.write({**now, **wanted})
+def keep_flags(wanted, ours=()):
+    """The flags for this start, in case Sober or another tool took them out. Flags others added stay; `ours` are those of other maps, which go."""
+    for tg in (SoberTarget(), MocktailTarget()) if wanted or ours else ():
+        if tg.problem() or tg.running():
+            continue
+        now = tg.read()
+        new = {**{k: v for k, v in now.items() if k not in ours}, **(wanted or {})}
+        if new != now:
+            log.info("putting the flags into %s", tg.label)
+            tg.write(new)
+
+
+def map_flags(settings, url):
+    """The set chosen for the map this link opens, or None."""
+    try:
+        pid = settings["map_flags"].get(str(place_of(urllib.request.unquote(url))))
+    except ValueError:
+        return None
+    return next((p["flags"] for p in presets() if p["id"] == pid), None) if pid else None
 
 
 # --------------------------------------------------------------- the session
@@ -323,7 +339,7 @@ class Session:
 
     def __init__(self, settings, words=lambda s, *a: s.format(*a)):
         self.s, self.t, self.sober = settings, words, runner(settings)
-        self.known, self.next = {}, 0            # {game: (time, servers with their city)}
+        self.known, self.next, self.again = {}, 0, []            # {game: (time, servers with their city)}
 
     def launch(self, url):
         self.began = time.time()
@@ -484,6 +500,15 @@ class Session:
         self.launch(link(j[1], best["id"]))
         return True
 
+    def rejoin(self, j):
+        """The connection broke: the same server again, at most three times in ten minutes."""
+        self.again = [x for x in self.again if x > time.time() - 600]
+        if not self.s["rejoin"] or not self.log.lost or len(self.again) > 2:
+            return False
+        self.again.append(time.time())
+        say(self.t("The connection was lost. Joining the same server again."))
+        return bool(self.hop(j[1], j[0]))
+
     def play(self, url=""):
         chosen = bool(self.s["finder"] and url and free_choice(url))
         if self.sober.running():                 # Roblox is open already: Sober takes the link, and the run that watches it goes on
@@ -498,8 +523,11 @@ class Session:
                 roblox.set_own("FramerateCap", self.s["roblox_fps"])          # Roblox can only read it before it starts
         except (OSError, ValueError) as e:
             log.warning("frame limit: %s", e)
+        mine, one = self.s["flags_on"], map_flags(self.s, url)
+        flags = one or mine
         try:
-            keep_flags(self.s["flags_on"])
+            keep_flags(flags, {*self.s["map_left"], *(mine or () if one else ())})
+            self.s.put("map_left", sorted(one or ()))          # so they go even when this run ends badly
         except (OSError, ValueError) as e:
             log.warning("flags: %s", e)
         undo = self.speed_up()
@@ -514,9 +542,9 @@ class Session:
                 say(self.t("This server did not let you in. Trying the next one."))
                 if not self.sober.stop():
                     break
-            if j and self.s["flags_on"] and self.log.flags is not None:          # proof instead of a promise
-                got = sum(self.log.flags.get(k) == v for k, v in self.s["flags_on"].items())
-                say(self.t("Sober read {} of your {} flags.", got, len(self.s["flags_on"])))
+            if j and flags and self.log.flags is not None:          # proof instead of a promise
+                got = sum(self.log.flags.get(k) == v for k, v in flags.items())
+                say(self.t("Sober read {} of your {} flags.", got, len(flags)))
             while j:
                 try:
                     here = game(j[1])["id"]
@@ -536,9 +564,15 @@ class Session:
                     self.next = time.time() + AGAIN
                     self.note_playing(j, seen().get(j[0], [None])[0])
                 last = here
-                j = self.wait_join({x[0] for x in self.log.joined} | {j[0]}, 12 * 3600, lambda j=j: self.better(j, free))
+                j = self.wait_join({x[0] for x in self.log.joined} | {j[0]}, 12 * 3600, lambda j=j: self.rejoin(j) or self.better(j, free))
         finally:
             _playing().unlink(missing_ok=True)
+            if one and not self.sober.running():
+                try:
+                    keep_flags(mine, one)
+                    self.s.put("map_left", [])
+                except (OSError, ValueError) as e:
+                    log.warning("flags: %s", e)
             for step in undo:
                 step()
 

@@ -1,0 +1,115 @@
+"""Light and colour over Roblox with vkBasalt, an open Vulkan layer that Sober supports. Every colour table is computed here."""
+import re
+
+from .util import home, run, write_atomic
+
+T = lambda s: s
+SOBER = "org.vinegarhq.Sober"
+LAYER = "org.freedesktop.Platform.VulkanLayer.vkBasalt"
+MARK = "# made by KALI GLASS"
+STEPS = 25                      # points along each side of the colour table
+STYLES = {"vivid": T("Vivid"), "sunset": T("Sunset"), "cold": T("Cold"), "night": T("Night"), "cinema": T("Cinema"), "soft": T("Soft"), "bright": T("Bright")}
+
+
+def grade(style, r, g, b):
+    """One colour, each part 0 to 1, as the style shows it. Values may leave 0 to 1; the caller limits them."""
+    l = .2126 * r + .7152 * g + .0722 * b
+    rich = lambda k: (l + (r - l) * k, l + (g - l) * k, l + (b - l) * k)
+    deep = lambda v, k: .5 + (v - .5) * k
+    if style == "vivid":
+        return tuple(deep(v, 1.1) for v in rich(1.38))
+    if style == "sunset":
+        r, g, b = rich(1.15)
+        return r * 1.1 + .03, g * .99 + .01, b * .8
+    if style == "cold":
+        r, g, b = rich(.95)
+        return r * .88, g * .99, b * 1.1 + .03
+    if style == "night":
+        r, g, b = rich(.75)
+        return r * r * .55 + r * .18, g * g * .55 + g * .24, b * .68 + .03
+    if style == "cinema":         # shadows lean to teal, lights to orange
+        r, g, b = (deep(v, 1.14) for v in rich(1.05))
+        return r + (l - .45) * .13, g + .01, b - (l - .45) * .13
+    if style == "soft":
+        return tuple(.06 + v * .9 for v in rich(.86))
+    if style == "bright":
+        return tuple(max(v, 0) ** .74 for v in (r, g, b))
+    return r, g, b
+
+
+def shown(style, strength, rgb):
+    k = strength / 100
+    return tuple(min(1.0, max(0.0, v + (n - v) * k)) for v, n in zip(rgb, grade(style, *rgb)))
+
+
+def table(style, strength):
+    """A .cube file: red runs fastest, then green, then blue."""
+    at = [i / (STEPS - 1) for i in range(STEPS)]
+    return f"{MARK}\nLUT_3D_SIZE {STEPS}\n" + "".join("%.5f %.5f %.5f\n" % shown(style, strength, (r, g, b)) for b in at for g in at for r in at)
+
+
+def _dir():
+    return home() / ".var/app" / SOBER / "config/vkBasalt"
+
+
+def _conf():
+    return _dir() / "vkBasalt.conf"
+
+
+def on():
+    try:
+        return MARK in _conf().read_text("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
+def put(style, strength, sharp):
+    """Used from the next start of Roblox. No style and no sharpness takes everything out again."""
+    own, kept = _conf(), _conf().with_name("vkBasalt.conf.before-kali-glass")
+    if not style and not sharp:
+        if on():
+            own.unlink()
+            (_dir() / "kali-glass.cube").unlink(missing_ok=True)
+            if kept.exists():
+                kept.rename(own)
+        return
+    if own.exists() and not on():
+        own.replace(kept)
+    cube = _dir() / "kali-glass.cube"
+    if style:
+        write_atomic(cube, table(style, strength))
+    write_atomic(own, f"{MARK}\neffects = {':'.join(n for n, use in (('lut', style), ('cas', sharp)) if use)}\nenableOnLaunch = True\ntoggleKey = Home\ncasSharpness = {sharp / 100:.2f}\n" + (f'lutFile = "{cube}"\n' if style else ""))
+
+
+# --------------------------------------------------------------- the layer itself
+def branch():
+    """The version of the layer that fits the system Sober runs on, or ""."""
+    ok, system = run("flatpak", "info", "--show-runtime", SOBER)
+    for ref in (SOBER, system) if ok else ():
+        meta = run("flatpak", "info", "--show-metadata", ref)[1]
+        m = re.search(r"^\[Extension org\.freedesktop\.Platform\.VulkanLayer[^\]]*\]([^\[]*)", meta, re.M)
+        found = re.findall(r"\b\d\d\.\d\d\b", " ".join(re.findall(r"^versions?=(.*)$", m[1], re.M))) if m else []
+        if found:
+            return max(found)
+    return ""
+
+
+def missing():
+    """An empty list when the layer is there, otherwise the command that installs it. ValueError tells why neither is known."""
+    if not (home() / ".var/app" / SOBER).is_dir():
+        raise ValueError(T("Sober, the app that runs Roblox on Linux, is not installed."))
+    want = branch()
+    if not want:
+        raise ValueError(T("Sober's version could not be read, so the right shader layer is not known."))
+    ok, rows = run("flatpak", "list", "--runtime", "--columns=application,branch")
+    if ok and any(r.split() == [LAYER, want] for r in rows.splitlines()):
+        return []
+    origin = run("flatpak", "info", "--show-origin", SOBER)
+    mine = ["--user"] if run("flatpak", "info", "--user", "--show-origin", SOBER)[0] else []
+    return ["flatpak", "install", *mine, "-y", "--noninteractive", origin[1] if origin[0] and origin[1] else "flathub", f"{LAYER}//{want}"]
+
+
+def install(cmd):
+    ok, why = run(*cmd, timeout=600)
+    if not ok:
+        raise OSError(why)

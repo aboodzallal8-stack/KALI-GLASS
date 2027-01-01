@@ -14,6 +14,7 @@ from pathlib import Path
 
 import psutil
 
+from . import shader
 from .util import ASSETS, config_home, data_dir, home, log, run, slug, write_atomic, write_json
 
 T = lambda s: s
@@ -283,7 +284,7 @@ class SoberTarget:
     def start(self, link=""):
         if not shutil.which("flatpak"):
             raise OSError(T("flatpak is not installed, so Roblox cannot be started from here."))
-        cmd = ["flatpak", "run", self.flatpak, *([link] if link else [])]
+        cmd = ["flatpak", "run", *(["--env=ENABLE_VKBASALT=1"] if self.id == "sober" and shader.on() else []), self.flatpak, *([link] if link else [])]
         if Path("/run/systemd/system").is_dir():          # started by a browser's own process Roblox can crash while joining: vinegarhq/sober issue 2625
             keep = [f"--setenv={k}={os.environ[k]}" for k in ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "LANG") if os.environ.get(k)]
             if run("systemd-run", "--user", "--collect", "--quiet", *keep, *cmd)[0]:

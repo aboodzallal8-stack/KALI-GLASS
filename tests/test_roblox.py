@@ -694,3 +694,92 @@ def test_sober_starts_on_its_own(home, monkeypatch, tmp_path):
     ff.SoberTarget().start("roblox://x")
     call = (tmp_path / "call").read_text()
     assert "--user" in call and "--setenv=DISPLAY=:7" in call and call.strip().endswith("flatpak run org.vinegarhq.Sober roblox://x")
+
+
+# ---------------------------------------------------------------- 1.8: shader, flags of one map, joining again
+def test_shader_files_and_start(home, monkeypatch, tmp_path):
+    from kaliglass.core import shader
+    conf = home / ".var/app/org.vinegarhq.Sober/config/vkBasalt/vkBasalt.conf"
+    conf.parent.mkdir(parents=True)
+    conf.write_text("effects = smaa\n")                                   # the user's own file is kept and comes back
+    (tmp_path / "flatpak").write_text(f'#!/bin/sh\necho "$@" >> {tmp_path}/calls\n')
+    (tmp_path / "flatpak").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+    shader.put("sunset", 50, 40)
+    text = conf.read_text()
+    assert shader.on() and "effects = lut:cas" in text and "casSharpness = 0.40" in text and str(conf.with_name("kali-glass.cube")) in text
+    rows = [l for l in conf.with_name("kali-glass.cube").read_text().splitlines() if l[0].isdigit()]
+    assert len(rows) == shader.STEPS ** 3 and all(0 <= float(v) <= 1 for l in rows for v in l.split())
+    ff.SoberTarget().start("roblox://x")
+    shader.put("", 50, 0)
+    assert not shader.on() and conf.read_text() == "effects = smaa\n" and not conf.with_name("kali-glass.cube").exists()
+    ff.SoberTarget().start("roblox://y")
+    time.sleep(.5)
+    calls = sorted((tmp_path / "calls").read_text().splitlines())
+    assert calls == ["run --env=ENABLE_VKBASALT=1 org.vinegarhq.Sober roblox://x", "run org.vinegarhq.Sober roblox://y"]
+    for s in shader.STYLES:
+        assert shader.shown(s, 0, (.2, .5, .8)) == (.2, .5, .8) and shader.shown(s, 100, (.2, .5, .8)) != (.2, .5, .8)
+
+
+def test_shader_layer_that_fits_sober(home, monkeypatch, tmp_path):
+    from kaliglass.core import shader
+    (home / ".var/app/org.vinegarhq.Sober").mkdir(parents=True)
+    (tmp_path / "flatpak").write_text(f"""#!/bin/sh
+case "$*" in
+  "info --show-runtime org.vinegarhq.Sober") echo org.gnome.Platform/x86_64/49;;
+  "info --show-metadata org.vinegarhq.Sober") printf '[Application]\\nname=x\\n';;
+  "info --show-metadata org.gnome.Platform/x86_64/49") printf '[Extension org.freedesktop.Platform.VulkanLayer]\\nversion=25.08\\ndirectory=lib\\n\\n[Extension org.x]\\nversion=99.99\\n';;
+  "list"*) cat {tmp_path}/list;;
+  "info --show-origin org.vinegarhq.Sober") echo flathub;;
+  *) exit 1;;
+esac
+""")
+    (tmp_path / "flatpak").chmod(0o755)
+    (tmp_path / "list").write_text("org.gnome.Platform\t49\norg.freedesktop.Platform.VulkanLayer.vkBasalt\t24.08\n")
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+    assert shader.missing() == ["flatpak", "install", "-y", "--noninteractive", "flathub", "org.freedesktop.Platform.VulkanLayer.vkBasalt//25.08"]
+    (tmp_path / "list").write_text("org.freedesktop.Platform.VulkanLayer.vkBasalt\t25.08\n")
+    assert shader.missing() == []
+
+
+def test_one_map_has_its_own_flags(sober, home):
+    f = ff.SoberTarget().path
+    f.parent.mkdir(parents=True)
+    f.write_text('{"fflags": {"FFlagOther": true, "FFlagDebugSkyGray": true}}')
+    sober.s["flags_on"] = {"FFlagDebugSkyGray": True}
+    one = next(p for p in ff.presets() if p["id"] == "3-sharp")["flags"]
+    sober.s["map_flags"] = {"4924922222": "3-sharp"}
+    assert servers.map_flags(sober.s, servers.link(4924922222, A)) == one and servers.map_flags(sober.s, servers.link(5)) is None and servers.map_flags(sober.s, "") is None
+    import threading
+    th = threading.Thread(target=sober.play, args=(servers.link(4924922222, A),))
+    th.start()
+    end = time.time() + 15
+    while not sober_links(sober) and time.time() < end:
+        time.sleep(.1)
+    assert ff.SoberTarget().read() == {"FFlagOther": True, **one}
+    time.sleep(2)
+    subprocess.run(["flatpak", "kill", "org.vinegarhq.Sober"])
+    th.join(15)
+    assert not th.is_alive() and ff.SoberTarget().read() == {"FFlagOther": True, "FFlagDebugSkyGray": True} and not sober.s["map_left"]
+
+
+BROKEN = "2026-01-19T04:35:47.008Z,236.0,4686e6c0,7,Warning [FLog::Network] Lost connection with reason : Lost connection to the game server, please reconnect\n2026-01-19T04:35:47.008Z,236.0,471926c0,7 [FLog::Network] Sending disconnect with reason: 277\n"
+
+
+def test_only_a_broken_line_joins_again(sober, home, monkeypatch):
+    logs = home / ".var/app/org.vinegarhq.Sober/data/sober/sober_logs"
+    f, join = logs / "x.log", f"Joining game '{A}' place 7 at 128.116.0.1\n"
+    for text, lost in ((join, False), (join + BROKEN, True), (join + BROKEN + join, False), (join + "Lost connection with reason : You have been kicked from the game\nSending disconnect with reason: 267\n", False),
+                       (join + "Sending disconnect with reason: 278\n", False)):
+        f.write_text(text)
+        sober.log = servers.Log(0)
+        sober.log.look()
+        assert sober.log.lost is lost, text
+    f.write_text(join + BROKEN)
+    hops = []
+    monkeypatch.setattr(sober, "hop", lambda place, job: hops.append((place, job)) or (job, place, None))
+    sober.log = servers.Log(0)
+    sober.log.look()
+    assert not sober.rejoin((A, 7, None))                                # off until asked for
+    sober.s["rejoin"] = True
+    assert [sober.rejoin((A, 7, None)) for _ in range(4)] == [True, True, True, False] and hops == [(7, A)] * 3

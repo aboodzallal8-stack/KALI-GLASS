@@ -8,11 +8,11 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QRect, QRectF, QRegularExpression, QSize, QStringListModel, Qt, QTimer, QUrl
-from PySide6.QtGui import QColor, QFontDatabase, QIcon, QPainter, QDesktopServices, QPainterPath, QPixmap, QSyntaxHighlighter, QTextCharFormat, QTextFormat
+from PySide6.QtGui import QColor, QFontDatabase, QIcon, QImage, QPainter, QDesktopServices, QPainterPath, QPixmap, QSyntaxHighlighter, QTextCharFormat, QTextFormat
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QGridLayout, QHeaderView, QLabel, QLineEdit, QListView, QPlainTextEdit,
                                QTableWidget, QTableWidgetItem, QTextEdit, QWidget)
 
-from ...core import backup, checkup, fastflags as ff, library, looks, net, regions, roblox, servers, shellctl, sky
+from ...core import backup, checkup, fastflags as ff, library, looks, net, regions, roblox, servers, shader, shellctl, sky
 from ...core.util import slug, write_json
 from ..glass import (line, Combo, D, Glass, Page, SliderRow, Spin, State, Swatch, Tabs, Toggle, alpha, button, column, confirm, empty, label, later, row)
 from .. import scene
@@ -570,11 +570,14 @@ class FlagsPage(Page):
         few = Combo([(False, t("Lowest ping")), (True, t("Fewest players"))], s["finder_few"])
         few.activated.connect(lambda *_: s.put("finder_few", few.currentData()))
         a = Glass(gap=10)
+        back = Toggle(s["rejoin"])
+        back.clicked.connect(lambda on: s.put("rejoin", on))
         self.auto_state = State("info", "", wrap=True)
         a.add(line(t("Best server on every map, by itself"), self.auto, t("Open Roblox any way you like and pick a map. KALI GLASS finds out in which city each server is, measures your ping to it, and puts you in the nearest one that has room.")),
               self.auto_state,
               line(t("I am joining friends now"), friend, t("Leaves the servers you pick inside Roblox alone. Links to private servers and friends are never changed.")),
               line(t("A nearer server appears while I play"), watch, t("Looked for every 10 minutes. Moving starts the map again, so you lose what the map does not save.")),
+              line(t("Join again when the connection drops"), back, t("Opens the same server again, up to 3 times in 10 minutes. Not after a kick, after being idle, or when you leave.")),
               line(t("Happy with a ping of"), want), line(t("Try first"), few))
         self.recent, self.link_ = Glass(gap=8), Glass(gap=10)
         self.link_.hide()
@@ -593,11 +596,20 @@ class FlagsPage(Page):
         self.land.setAccessibleName(t("Country"))
         self.land.setMinimumContentsLength(24)
         self.land.activated.connect(self.pick_land)
+        self.own_set = Combo([("", t("My flags"))], "")
+        self.own_set.setAccessibleName(t("Flags for this map"))
+        self.own_set.setMinimumContentsLength(18)
+        self.own_set.activated.connect(self.set_for_map)
+        self.own_row = QWidget()
+        r = row(label(t("Flags for this map")), self.own_set, None)
+        r.setContentsMargins(0, 0, 0, 0)
+        self.own_row.setLayout(r)
+        self.own_row.hide()
         self.join_b = button(t("Play"), self.join_best, "rocket", "main")
         self.join_b.setEnabled(False)
         self.found = column(gap=6)
         self.found.setAlignment(Qt.AlignTop)
-        side = column(self.where, self.about, self.game, self.hits, self.chosen, row(label(t("Country")), self.land, self.join_b, None), self.found, gap=10)
+        side = column(self.where, self.about, self.game, self.hits, self.chosen, row(label(t("Country")), self.land, self.join_b, None), self.own_row, self.found, gap=10)
         side.addStretch(1)
         both = row(self.earth, side, gap=18)
         both.setStretch(1, 1)
@@ -677,11 +689,20 @@ class FlagsPage(Page):
         self.chosen.addWidget(shot(pic, 64))
         self.chosen.addWidget(name, 1)
         self.join_b.setEnabled(True)
+        ar = lang() == "ar"
+        self.own_set.fill([("", t("My flags"))] + [(p["id"], p["name_ar"] if ar and p["name_ar"] else p["name"]) for p in ff.presets()], self.ctx.settings["map_flags"].get(str(self.place), ""))
+        self.own_row.show()
         if g["place"] in servers.APART:
             self.offers = []
             empty(self.found)
             return self.found.addWidget(State("warn", t(servers.APART_WHY), wrap=True))
         self.look_up()
+
+    def set_for_map(self, *_):
+        m = {k: v for k, v in self.ctx.settings["map_flags"].items() if k != str(self.place)}
+        pid = self.own_set.currentData()
+        self.ctx.settings.put("map_flags", {**m, str(self.place): pid} if pid else m)
+        self.ctx.toast(t("Saved. Used when you open this map from here or from its page on roblox.com."))
 
     def pick_land(self, *_):
         self.ctx.settings.put("finder_country", self.land.currentData() or "")
@@ -816,6 +837,26 @@ class FlagsPage(Page):
         card.add(row(label(t("Mouse pointer and crosshair"), "head"), None, label(t("Colour")), self.color), pics,
                  label(t("Sober's own guide describes this way. Only you see it. Games that draw their own pointer keep theirs."), "sub"),
                  State("warn", t("Roblox says replacing its files is against its terms, so this is your own choice and risk."), wrap=True))
+        light, self.light_t, self.light_g, sh = Glass(gap=12), {}, QGridLayout(), self.ctx.settings["shader"]
+        self.light_g.setSpacing(12)
+        for i, k in enumerate(("", *shader.STYLES)):
+            name = t(shader.STYLES[k]) if k else t("Roblox's own")
+            pic = Picture(84, lambda w, h, k=k: self.lit(k, w, h), name=name)
+            b = button(name, lambda k=k: self.shine(style=k), kind="tab")
+            b.setCheckable(True)
+            b.pic = pic
+            self.light_t[k] = b
+            self.light_g.addLayout(column(pic, b, gap=6), i // 4, i % 4)
+        self.strong = SliderRow(10, 100, sh["strength"], "%", name=t("Strength"))
+        self.strong.settled.connect(lambda n: self.shine(strength=n))
+        self.sharp = SliderRow(0, 100, sh["sharp"], "%", name=t("Sharpness"))
+        self.sharp.settled.connect(lambda n: self.shine(sharp=n))
+        self.light_s, self.light_b = State("info", "", wrap=True), button(t("Install the shader layer"), self.add_layer, "import", "main")
+        self.light_b.hide()
+        light.add(label(t("Light and colours"), "head"), self.light_g, line(t("Strength"), self.strong), line(t("Sharpness"), self.sharp, t("Makes edges and textures crisper.")),
+                  row(self.light_s, self.light_b), label(t("The Home key turns it on and off while you play. It changes only the finished picture on your screen, through vkBasalt, which Sober supports. Roblox has not said whether it minds, so it is your choice."), "sub", True))
+        light.hide()
+        self.light = light
         heaven, self.sky_t, grid = Glass(gap=12), {}, QGridLayout()
         grid.setSpacing(12)
         for i, k in enumerate(("", *sky.SKIES)):
@@ -831,12 +872,58 @@ class FlagsPage(Page):
                    label(t("Shown in maps that do not bring a sky of their own, from the next start of Roblox. Only you see it."), "sub", True))
         self.shop = Glass(gap=10)
         self.fill_shop(None, None)
-        col = column(heaven, card, self.shop, gap=12)
+        col = column(light, heaven, card, self.shop, gap=12)
         col.addStretch(1)
         col.setContentsMargins(0, 0, 0, 0)
         w.setLayout(col)
         self.show_looks()
         return w
+
+    # --- light and colours ---
+    def lit(self, style, w, h):
+        """The sample picture as the style shows it, worked out small because every dot is computed."""
+        img = scene.draw({"FIntDebugForceMSAASamples": 4}, 200, max(1, round(200 * h / w))).convertToFormat(QImage.Format_RGB888)
+        if style:
+            sh, seen = self.ctx.settings["shader"]["strength"], {}
+            for y in range(img.height()):
+                for x in range(img.width()):
+                    c = img.pixel(x, y) & 0xFCFCFC
+                    if c not in seen:
+                        seen[c] = QColor.fromRgbF(*shader.shown(style, sh, ((c >> 16) / 252, (c >> 8 & 255) / 252, (c & 255) / 252))).rgb()
+                    img.setPixel(x, y, seen[c])
+        return img.scaled(w, h, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+
+    def shine(self, **new):
+        sh = {**self.ctx.settings["shader"], **new}
+        self.ctx.settings.put("shader", sh)
+        if "strength" in new:
+            for b in self.light_t.values():
+                b.pic.again()
+        self.ctx.attempt(lambda: shader.put(**sh), t("Saved. It takes effect the next time Roblox starts."))
+        self.show_light()
+
+    def show_light(self):
+        sh = self.ctx.settings["shader"]
+        for k, b in self.light_t.items():
+            b.setChecked(k == (sh["style"] if shader.on() else ""))
+        self.strong.setEnabled(bool(sh["style"]))
+
+    def ask_layer(self):
+        self.show_light()
+        self.light.setVisible(not ff.SoberTarget().problem())
+
+        def done(cmd, err):
+            self.layer = cmd
+            self.light_b.setVisible(bool(cmd))
+            self.light_b.setEnabled(True)
+            self.light_s.put("warn" if err or cmd else "yes", t(str(err)) if err else t("One free part is missing. It comes from Flathub, where Sober comes from.") if cmd else t("Ready. It needs Vulkan, which Sober uses by itself."))
+        later(self, shader.missing, done)
+
+    def add_layer(self):
+        if confirm(self, t("Install the shader layer?"), " ".join(self.layer), t("Install")):
+            self.light_b.setEnabled(False)
+            self.light_s.put("info", t("Installing"))
+            later(self, lambda: shader.install(self.layer), lambda _, err: (self.ctx.toast(t("Could not install it: {}", str(err)[-200:]), "no") if err else None, self.ask_layer()))
 
     # --- a sky of your own ---
     def own_sky(self):
@@ -1028,6 +1115,7 @@ class FlagsPage(Page):
             self.speed.add(line(t("Sober graphics mode"), m, t("Performance gives the most frames. Quality looks best.")))
             for key, default, name, about in (("enable_gamemode", True, "GameMode", "Gives the game more processor time while it runs."),
                                               ("server_location_indicator_enabled", False, "Show where the server is", "Sober tells the server's country when you join."),
+                                              ("discord_rpc_enabled", False, "Show the game in Discord", "Your friends see what you play. Sober does this itself."),
                                               ("enable_hidpi", False, "Sharper picture on 4K screens", "Leave it off on a normal screen."),
                                               ("use_opengl", False, "OpenGL instead of Vulkan", "Only for crashes or a black screen. Vulkan is faster on NVIDIA.")):
                 tg = Toggle(sober.option(key, default))
@@ -1355,6 +1443,8 @@ class FlagsPage(Page):
         if k == "servers":
             self.show_auto()
             self.ask_map()
+        if k == "looks":
+            self.ask_layer()
         if k == "looks" and not self.shop_asked:
             self.shop_asked = True
             self.ask_shop()

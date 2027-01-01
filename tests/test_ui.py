@@ -376,3 +376,35 @@ def test_every_flag_can_be_found_pasted_and_shared(make, home):
     assert p.apply() and library.earlier()[0]["flags"] == {"FFlagDebugSkyGray": True}
     p.open_tab("presets")
     assert not p.past.isHidden()
+
+
+def test_light_and_map_flags(make, home, monkeypatch):
+    from kaliglass.core import shader
+    asked = []
+    monkeypatch.setattr(shader, "missing", lambda: ["flatpak", "install", "x"] if not asked else [])
+    monkeypatch.setattr(shader, "install", asked.append)
+    w = make(sober=True)
+    p = w.open("flags")
+    monkeypatch.setattr(p, "fill_shop", lambda *a: None)
+    p.shop_asked = True
+    p.open_tab("looks")
+    pump(lambda: not p.light_b.isHidden())
+    assert not p.light.isHidden() and not p.light_b.isHidden()
+    p.light_b.click()
+    pump(lambda: p.light_s.kind == "yes")
+    assert asked == [["flatpak", "install", "x"]] and p.light_b.isHidden()
+    p.light_t["night"].click()
+    p.sharp.settled.emit(30)
+    assert shader.on() and p.ctx.settings["shader"] == {"style": "night", "strength": 70, "sharp": 30} and p.light_t["night"].isChecked()
+    assert p.lit("night", 50, 30).pixelColor(5, 3).lightness() < p.lit("", 50, 30).pixelColor(5, 3).lightness()
+    p.light_t[""].click()
+    p.sharp.settled.emit(0)
+    assert not shader.on()
+    monkeypatch.setattr(p, "look_up", lambda *a: None)
+    p.choose({"id": 1, "place": 55, "name": "Map"})
+    p.own_set.pick("2-smooth")
+    p.set_for_map()
+    assert p.ctx.settings["map_flags"] == {"55": "2-smooth"}
+    p.own_set.pick("")
+    p.set_for_map()
+    assert p.ctx.settings["map_flags"] == {}
