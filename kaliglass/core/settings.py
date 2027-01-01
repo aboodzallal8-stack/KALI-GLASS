@@ -8,7 +8,7 @@ DEFAULTS = {
     "theme": "abyss",
     "mode": "theme",           # theme = as designed, or dark / light
     "animations": True,
-    "moving_glass": True,      # needs a graphics card
+    "flowing": False,          # the moving glass; flickers with some graphics drivers, so it is asked for
     "refresh_ms": 1500,
     "system_titlebar": False,
     "auto_backups": 15,

@@ -135,12 +135,13 @@ def paint(p, box, lat, lon, marks=(), me=None, to=None, beat=0.0, names=3):
             p.setBrush(QColor("white"))
             p.drawEllipse(pt, 4, 4)
 
-    spots, taken = {}, []
+    spots, taken, home = {}, [], view(ball(*me)) if me else (0, 0, -1)
+    here = QRectF(home[0] * r - 7, home[1] * r - 7, 14, 14) if home[2] > 0 else QRectF()          # names keep clear of your own place
     font = QFont(FONT)
     font.setPixelSize(12)
     font.setWeight(QFont.Medium)
     p.setFont(font)
-    for n, m in enumerate(marks):
+    for m in sorted(marks, key=lambda m: to is None or tuple(m["at"]) != tuple(to)):          # the chosen city gets its name first
         x, y, d = view(ball(*m["at"]))
         if d < .05:
             continue
@@ -159,20 +160,21 @@ def paint(p, box, lat, lon, marks=(), me=None, to=None, beat=0.0, names=3):
         if names and (len(taken) < names and m.get("n") != 0 or target):
             words = m["city"] + (f"  \u200e{m['ms']} ms" if m.get("ms") is not None else "")
             tag = QRectF(p.fontMetrics().boundingRect(words)).adjusted(-7, -3, 7, 3)
-            tag.moveCenter(pt + QPointF(tag.width() / 2 + 10 if x < .35 else -tag.width() / 2 - 10, -4))
-            if not any(tag.intersects(o) for o in taken):
+            for side in (1, -1) if x < .35 else (-1, 1):
+                tag.moveCenter(pt + QPointF(side * (tag.width() / 2 + 10), -4))
+                if free := box.translated(-c).contains(tag) and not any(tag.intersects(o) for o in [here, *taken]):
+                    break
+            if free:
                 taken.append(tag)
                 p.setPen(Qt.NoPen)
                 p.setBrush(QColor(6, 16, 32, 175))
                 p.drawRoundedRect(tag, 9, 9)
                 p.setPen(QColor("white"))
                 p.drawText(tag, Qt.AlignCenter, words)
-    if me:
-        x, y, d = view(ball(*me))
-        if d > 0:
-            p.setPen(QPen(QColor("#10161d"), 1.5))
-            p.setBrush(QColor("white"))
-            p.drawEllipse(QPointF(x * r, y * r), 4.5, 4.5)
+    if home[2] > 0:
+        p.setPen(QPen(QColor("#10161d"), 1.5))
+        p.setBrush(QColor("white"))
+        p.drawEllipse(QPointF(home[0] * r, home[1] * r), 4.5, 4.5)
     p.restore()
     return spots
 

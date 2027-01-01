@@ -421,6 +421,7 @@ class _QuietWheel:
 class Slider(_QuietWheel, QSlider):
     def __init__(self, lo, hi, v=0):
         super().__init__(Qt.Horizontal)
+        self.setLayoutDirection(Qt.LeftToRight)          # Qt fills the wrong side of a mirrored slider
         self.setRange(lo, hi)
         self.setValue(v)
         self.setMinimumHeight(24)

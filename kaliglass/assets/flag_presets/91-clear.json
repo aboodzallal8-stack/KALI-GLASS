@@ -1,12 +1,14 @@
 {
-  "name": "Clear view",
-  "name_ar": "رؤية صافية",
-  "note": "For Mocktail only. No blur, no glow and no sun rays, with sharp textures.",
-  "flags": {
-    "DFFlagTextureQualityOverrideEnabled": true,
-    "DFIntTextureQualityOverride": 3,
-    "FIntDebugForceMSAASamples": 4,
-    "FFlagDisablePostFx": true,
-    "FIntRobloxGuiBlurIntensity": 0
-  }
+    "name": "Clear view",
+    "name_ar": "رؤية صافية",
+    "note": "For Mocktail only. Sharp textures, no grass, no blur behind the menu, and Roblox's own frame counter.",
+    "flags": {
+        "DFFlagTextureQualityOverrideEnabled": true,
+        "DFIntTextureQualityOverride": 3,
+        "FIntDebugForceMSAASamples": 4,
+        "FIntRobloxGuiBlurIntensity": 0,
+        "FIntFRMMaxGrassDistance": 0,
+        "FIntFRMMinGrassDistance": 0,
+        "FFlagDebugDisplayFPS": true
+    }
 }

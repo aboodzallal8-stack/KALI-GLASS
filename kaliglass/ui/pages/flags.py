@@ -11,7 +11,7 @@ from PySide6.QtGui import QColor, QFontDatabase, QIcon, QPainter, QDesktopServic
 from PySide6.QtWidgets import (QAbstractItemView, QCompleter, QFileDialog, QGridLayout, QHeaderView, QLabel, QLineEdit, QPlainTextEdit,
                                QTableWidget, QTableWidgetItem, QTextEdit, QWidget)
 
-from ...core import backup, fastflags as ff, looks, net, regions, roblox, servers, shellctl, sky
+from ...core import backup, checkup, fastflags as ff, looks, net, regions, roblox, servers, shellctl, sky
 from ...core.util import slug, write_json
 from ..glass import (line, Combo, D, Glass, Page, SliderRow, Spin, State, Swatch, Tabs, Toggle, alpha, button, column, confirm, empty, label, later, row)
 from .. import scene
@@ -169,7 +169,7 @@ class FlagRow(QWidget):
         if info and not info["linux"]:
             words.append(State("info", t("No effect when Roblox runs in Sober")))
         if name not in page.allowed:
-            words.append(State("warn", t("Not on Roblox's allowlist: Sober ignores it. Mocktail hands it to Roblox, and Masterstrap adds flags in its own way.") + (" " + t(ff.instead(name)) if ff.instead(name) else "")))
+            words.append(State("warn", t("Roblox took this flag out. It does nothing in any launcher.") if name in ff.GONE else t("Not on Roblox's allowlist: Sober ignores it. Mocktail hands it to Roblox, and Masterstrap adds flags in its own way.") + (" " + t(ff.instead(name)) if ff.instead(name) else ""), wrap=True))
         for w in words:
             if isinstance(w, State):
                 w.w.setProperty("role", "sub")
@@ -268,7 +268,7 @@ class FlagsPage(Page):
         self.more.changed.connect(self.open_tab)
         self.check = State("info", "", wrap=True)
         self.only_b = button(t("Keep only what works"), self.keep_working, "check")
-        self.expert = Glass(pad=12, gap=8).add(row(label(t("Apply to"), "name"), self.pick, self.browse, None, self.away_b, self.load_b), row(self.more, self.count), row(self.check, self.only_b))
+        self.expert = Glass(pad=12, gap=8).add(row(label(t("Apply to"), "name"), self.pick, self.browse, None, self.away_b, self.load_b), row(self.more, None), self.count, row(self.check, self.only_b))
         self.body.addWidget(self.expert)
         self.stack = QWidget()                # only the open tab takes room
         pile = column(gap=0)
@@ -305,6 +305,9 @@ class FlagsPage(Page):
 
     def switch_target(self, *_):
         self.ctx.settings.put("flag_target", self.pick.currentData())
+        if self.pick.currentData() == "mocktail":            # its flags are read by nothing else
+            self.opens.pick("mocktail")
+            self.ctx.settings.put("runner", "mocktail")
         self.target = ff.target(self.ctx.settings)
         self.read_target()
         self.sync()
@@ -368,13 +371,14 @@ class FlagsPage(Page):
 
     def launch(self, link=""):
         good = t("Roblox is starting with {} flags", len(self.saved))
-        if self.target.id == "sober":            # a process of its own, so the server finder works on when this window is closed
-            if self.target.problem() or not shutil.which("flatpak"):
-                return self.ctx.toast(t(self.target.problem() or "flatpak is not installed, so Roblox cannot be started from here."), "no")
+        if self.target.id != "file":             # a process of its own, so the server finder works on when this window is closed
+            opens = ff.runner(self.ctx.settings)
+            if opens.problem() or opens.id == "sober" and not shutil.which("flatpak"):
+                return self.ctx.toast(t(opens.problem() or "flatpak is not installed, so Roblox cannot be started from here."), "no")
             self.ctx.attempt(lambda: subprocess.Popen([sys.executable, "-m", "kaliglass", "--play", link], cwd=shellctl._root(), start_new_session=True, stdin=subprocess.DEVNULL,
                                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL), good)
-        elif self.ctx.attempt(self.target.start, good) and self.ctx.settings["roblox_fullscreen"]:
-            later(self.ctx, roblox.fullscreen_when_open, lambda *_: None)
+        else:
+            self.ctx.attempt(self.target.start, good)
 
     def shelf(self):
         """All flags out for a clean Roblox, or back in, whichever tool set them."""
@@ -495,6 +499,26 @@ class FlagsPage(Page):
         self.write(go, t("{} is on. Press the start button and play.", t(name)))
         self.ask_speed()
 
+    def prove(self, on):
+        """One flag nobody can miss, to see whether flags reach Roblox at all."""
+        d = {k: v for k, v in self.saved.items() if k != "FFlagDebugSkyGray"}
+        if self.closed():
+            self.set_draft({**d, "FFlagDebugSkyGray": True} if on else d)
+            if self.write(lambda: (self.target.write(self.draft), self.also()), "") and on:
+                self.launch()
+            self.ask_speed()
+
+    def examine_all(self):
+        empty(self.report)
+        self.report.addWidget(State("info", t("Checking"), wrap=True))
+
+        def done(found, err):
+            empty(self.report)
+            for ok, name, what in found or [(False, "KALI GLASS", str(err))]:
+                self.report.addWidget(State("info" if ok is None else "yes" if ok else "no", f"{t(name)}\n\u200e{what}", wrap=True))
+            self.report.addLayout(row(None, button(t("Copy the report"), lambda: self.ctx.copy(checkup.text(found or [])), "copy")))
+        later(self, lambda: checkup.look(self.ctx.settings), done)
+
     SHARP = {"DFFlagTextureQualityOverrideEnabled": True, "DFIntTextureQualityOverride": 3, "FIntDebugForceMSAASamples": 4}
 
     def sharpen(self):
@@ -570,7 +594,7 @@ class FlagsPage(Page):
         side.addStretch(1)
         both = row(self.earth, side, gap=18)
         both.setStretch(1, 1)
-        self.stacks.append((both, 680))
+        self.stacks.append((both, 880))
         b.add(both, label(t("Green is under 60 ms, orange under 120, red above. Grey cities have no server now. Click a city to choose its country. The cities come from RoValra, a free public service: it gets the map's number and server numbers, nothing about you."), "sub", True))
         col = column(b, a, self.recent, self.link_, gap=12)
         col.addStretch(1)
@@ -589,6 +613,9 @@ class FlagsPage(Page):
         self.auto_state.put("yes" if on and everywhere else "warn" if on else "info",
                             t("On, wherever you open Roblox: the menu, the dock or the website.") if on and everywhere else
                             t("On only for the start button above, because Sober's menu entry was not found.") if on else t("Off. Roblox chooses the server."))
+        other = servers.opener() if on and everywhere else ""
+        if other and other != servers.entry().name:
+            self.auto_state.put("warn", t("On for the menu and the dock. Links on the website open with {} instead.", other.removesuffix(".desktop")))
         empty(self.recent.box)
         games = servers.lately()[:6]
         self.recent.setVisible(bool(games))
@@ -626,7 +653,7 @@ class FlagsPage(Page):
                 return self.choose(found[0], pics.get(found[0]["id"]))
             if not found:
                 return self.hits.addWidget(State("warn", t("The search did not answer. Check your connection.") if err else t("No map with this name."), wrap=True))
-            for g in found[:5]:
+            for g in found[:8]:
                 what = label(g["name"], "name")
                 what.setWordWrap(True)
                 h = row(shot(pics.get(g["id"]), 52), column(what, label(t("{} are playing", f"{g['players']:,}") + (f"  \u200e{g['by']}" if g["by"] else ""), "sub")), button(t("Choose"), lambda g=g, d=pics.get(g["id"]): self.choose(g, d), "check"), gap=12)
@@ -743,8 +770,10 @@ class FlagsPage(Page):
 
     def list_offers(self):
         empty(self.found)
-        for s in self.offers[:5]:
+        for s in self.offers[:8]:
             n = t("Players: {} of {}", s["playing"], s["maxPlayers"]) if s["playing"] is not None else t("Players: not known")
+            if s["age"] is not None:
+                n += "  " + (t("Open for {} min", s["age"]) if s["age"] < 120 else t("Open for {} hours", s["age"] // 60))
             r = row(column(label(f"{s['city']}  \u200e{'' if s['measured'] else '~'}{s['ms']} ms", "name"), label(n, "sub")), button(t("Join"), lambda j=s["id"]: self.closed() and self.launch(servers.link(self.place, j))), gap=14)
             r.setStretch(0, 1)
             self.found.addLayout(r)
@@ -755,6 +784,8 @@ class FlagsPage(Page):
             return self.found.addWidget(State("warn", t(str(err)) if err else t("No public server has room right now."), wrap=True))
         for s in found[:6]:
             self.found.addLayout(row(label(t("Players: {} of {}", s["playing"], s["maxPlayers"])), label(t("Average ping of its players: {} ms", s.get("ping") or "–"), "sub"), button(t("Join"), lambda j=s["id"]: self.closed() and self.launch(servers.link(place, j))), gap=14))
+        if regions.trouble.get(place):
+            return self.found.addWidget(State("warn", t("RoValra did not answer, so the cities are not known: {}", regions.trouble[place]), wrap=True))
         self.found.addWidget(label(t("RoValra does not follow this map, so nobody can tell the city before joining. After joining, the app measures your server and tries up to {} until your country or a good ping comes.", servers.TRIES), "sub", True))
 
     # --- looks --------------------------------------------------------------
@@ -875,7 +906,7 @@ class FlagsPage(Page):
         self.only_b.setVisible(bool(dead))
         if not self.draft:
             return self.check.put("info", t("This set is empty."))
-        words = [t("Working: {}", len(d["works"]))] + [t(s, len(d[k])) for k, s in (("ignored", "Only through Mocktail or Masterstrap: {}"), ("elsewhere", "Not for Linux: {}"), ("unreal", "Not real flags: {}")) if d[k]]
+        words = [t("Working: {}", len(d["works"]))] + [t(s, len(d[k])) for k, s in (("ignored", "Only through Mocktail or Masterstrap: {}"), ("elsewhere", "Not for Linux: {}"), ("unreal", "No longer in Roblox: {}")) if d[k]]
         self.check.put("warn" if dead else "yes", ".  ".join(words) + "")
 
     def keep_working(self):
@@ -933,6 +964,12 @@ class FlagsPage(Page):
             self.health.add(State("yes", t(driver[1]), wrap=True))
         self.health.add(State("info", t("Play in full screen. The glass shell rests by itself while a game is in front."), wrap=True),
                         State("info", t("No flag can lower your ping. The nearest server does, and the Best server tab finds it."), wrap=True))
+        gray = self.saved.get("FFlagDebugSkyGray") is True
+        self.health.add(line(t("Does Roblox read my flags?"), button(t("Take the test out") if gray else t("Test it"), lambda: self.prove(not gray), "flags"),
+                             t("Opens Roblox with a gray sky. Join any map: a gray sky means your flags are read. Then take the test out here.")),
+                        line(t("Something does not work?"), button(t("Check everything"), self.examine_all, "compat"), t("Asks every service the app needs, and looks at Sober, your flags and the last servers. Nothing is changed or sent.")))
+        self.report = column(gap=6)
+        self.health.box.addLayout(self.report)
         empty(self.speed.box)
         self.speed.add(label(t("Graphics card"), "head"))
         if driver:
@@ -1170,7 +1207,7 @@ class FlagsPage(Page):
         for p in ff.presets():
             name = p["name_ar"] if lang() == "ar" and p["name_ar"] else p["name"]
             words = column(label(name, "head"), *([label(t(p["note"]), "sub")] if p["note"] else []), label(t("Flags: {}", len(p["flags"])), "sub"))
-            r = row(Picture(84, lambda w, h, f=p["flags"]: scene.draw(f, w, h), 176, name), words, button(t("Use this set"), lambda p=p, n=name: self.use(p, n), kind="main"),
+            r = row(Picture(84, lambda w, h, f=p["flags"]: scene.draw(f, w, h), 160, name), words, button(t("Use this set"), lambda p=p, n=name: self.use(p, n), kind="main"),
                     button(t("Add to mine"), lambda p=p, n=name: self.use(p, n, True)),
                     button("", lambda p=p: self.export_preset(p), "export", "icon", t("Export {}", name)))
             if not p["builtin"]:

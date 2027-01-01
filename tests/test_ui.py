@@ -317,3 +317,28 @@ def test_checkbox_and_wheel_do_not_change_settings(make):
     QApplication.sendEvent(s, QWheelEvent(QPointF(5, 5), s.mapToGlobal(QPointF(5, 5)), QPoint(0, 0), QPoint(0, 240), Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False))
     assert s.value() == v
     assert w.open("themes").findChildren(QCheckBox) == []      # nothing to tick without a supported desktop
+
+
+def test_no_page_is_wider_than_the_window(app, home):
+    """Anything wider would be cut off without a scroll bar, on the left in Arabic."""
+    from PySide6.QtWidgets import QScrollArea
+    from kaliglass.ui.window import PAGES, Context, Window
+    for lang_ in ("ar", "en"):
+        c = Context()
+        c.settings["language"] = lang_
+        i18n.set_language(lang_)
+        app.setLayoutDirection(Qt.RightToLeft if lang_ == "ar" else Qt.LeftToRight)
+        app.setStyleSheet(D.qss())
+        w = Window(c)
+        w.resize(980, 620)
+        w.show()
+        wide = []
+        for key in [e[0] for e in PAGES if e]:
+            p = w.open(key)
+            for tab in (list(p.views) if key == "flags" else [""]):
+                if tab:
+                    p.open_tab(tab)
+                pump(seconds=.15)
+                wide += [(lang_, key, tab, a.widget().width() - a.viewport().width()) for a in w.findChildren(QScrollArea) if a.isVisible() and a.widget() and a.widget().width() > a.viewport().width()]
+        w.close()
+        assert not wide

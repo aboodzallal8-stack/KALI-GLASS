@@ -78,7 +78,7 @@ class Context(QObject):
         self.rebuild(page)
 
     def set_moving(self, on):
-        self.settings.put("moving_glass", on)
+        self.settings.put("flowing", on)
         self.rebuild("settings")
 
     def set_titlebar(self, on):
@@ -251,7 +251,7 @@ class Nav(Glass):
 
     def __init__(self, win):
         super().__init__(pad=8, gap=0)
-        self.setFixedWidth(206)
+        self.setMaximumWidth(206)
         self._lens = QRect()
         self._anim = QPropertyAnimation(self, b"lens", self, duration=320, easingCurve=QEasingCurve.OutBack)
         self.b = {}
@@ -455,13 +455,13 @@ class Window(QMainWindow):
         self.setMinimumSize(980, 620)
         self.resize(*ctx.settings["window"])
         self.root = None
-        if ctx.settings["moving_glass"] and QApplication.platformName() == "xcb":
-            ctx.settings.put("moving_glass", False)          # stays off if the graphics driver takes the app down here
+        if ctx.settings["flowing"] and QApplication.platformName() == "xcb":
+            ctx.settings.put("flowing", False)          # stays off if the graphics driver takes the app down here
             self.root = liquid_root()
             if self.root:
                 QTimer.singleShot(2500, self, self.proven)
             else:
-                ctx.settings.put("moving_glass", True)
+                ctx.settings.put("flowing", True)
         self.root = self.root or Root()
         self.root.corner = 18 if self.rounded else 0
         self.setCentralWidget(self.root)
@@ -505,7 +505,7 @@ class Window(QMainWindow):
     def proven(self):
         """The moving glass drew a picture, so keep it; otherwise go back to the still one."""
         if self.root.good:
-            self.ctx.settings.put("moving_glass", True)
+            self.ctx.settings.put("flowing", True)
         elif self.isVisible():
             log.warning("moving glass did not draw, using the still one")
             self.ctx.rebuild("dashboard")

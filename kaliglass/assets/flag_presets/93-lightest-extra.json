@@ -1,16 +1,14 @@
 {
-  "name": "Lightest of all",
-  "name_ar": "الأخف على الإطلاق",
-  "note": "For Mocktail only. No shadows, no effects, plain ground and simple lighting.",
-  "flags": {
-    "DFFlagTextureQualityOverrideEnabled": true,
-    "DFIntTextureQualityOverride": 3,
-    "DFIntDebugFRMQualityLevelOverride": 1,
-    "FFlagDisablePostFx": true,
-    "FIntRenderShadowIntensity": 0,
-    "FIntTerrainArraySliceSize": 0,
-    "DFFlagDebugRenderForceTechnologyVoxel": true,
-    "FIntFRMMaxGrassDistance": 0,
-    "FIntFRMMinGrassDistance": 0
-  }
+    "name": "Lightest of all",
+    "name_ar": "الأخف على الإطلاق",
+    "note": "For Mocktail only. Lowest graphics level, small textures, plain ground, flat lighting and no grass.",
+    "flags": {
+        "DFIntDebugFRMQualityLevelOverride": 1,
+        "FIntTerrainArraySliceSize": 0,
+        "FIntFRMMaxGrassDistance": 0,
+        "FIntFRMMinGrassDistance": 0,
+        "FIntDebugTextureManagerSkipMips": 3,
+        "DFFlagDebugPauseVoxelizer": true,
+        "FIntDebugForceMSAASamples": 1
+    }
 }

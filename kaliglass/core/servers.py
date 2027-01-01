@@ -29,6 +29,7 @@ JOB = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
 TRIES = 4
 GAIN = 15            # ms a server must be nearer before it is worth a new start
 AGAIN = 10 * 60      # seconds between looks for a better server while playing
+STUCK = 60           # seconds Roblox may run without joining before the server counts as full or closed
 
 
 # --------------------------------------------------------------- links and the public list
@@ -261,7 +262,7 @@ class Log:
     """Follows the log of one run, reading only what was added since the last look."""
 
     def __init__(self, since):
-        self.since, self.path, self.at, self.rest, self.joined = since, None, 0, "", []
+        self.since, self.path, self.at, self.rest, self.joined, self.awake = since, None, 0, "", [], 0
 
     def look(self):
         folders = home() / ".var/app/org.vinegarhq.Sober/data/sober/sober_logs", home() / ".local/state/mocktail/logs/sessions"
@@ -276,6 +277,8 @@ class Log:
             raw = f.read(20_000_000)
         self.at += len(raw)
         lines, _, self.rest = (self.rest + raw.decode("utf-8", "replace")).rpartition("\n")
+        if not self.awake and "[FLog::" in lines:
+            self.awake = time.time()          # Roblox itself runs now, not the download before it
         joins(lines, self.joined)
         return self.joined
 
@@ -315,8 +318,9 @@ class Session:
         if self.s["roblox_fullscreen"]:
             threading.Thread(target=roblox.fullscreen_when_open, daemon=True).start()
 
-    def wait_join(self, known=(), seconds=150, meanwhile=lambda: False):
-        """The next join that is not in `known`, or None when Roblox closed or took too long. `meanwhile` is True when it started Roblox anew."""
+    def wait_join(self, known=(), seconds=150, meanwhile=lambda: False, stuck=0):
+        """The next join that is not in `known`, or None when Roblox closed, took too long, or ran for `stuck` seconds without joining.
+        `meanwhile` is True when it started Roblox anew."""
         end, up, half = time.time() + seconds, False, None
         while time.time() < end:
             new = [j for j in self.log.look() if j[0] not in known]
@@ -326,6 +330,8 @@ class Session:
             alive = self.sober.running()
             up = up or alive
             if up and not alive or not up and time.time() > self.began + self.sober.patience:
+                return None
+            if stuck and not new and self.log.awake and time.time() > self.log.awake + stuck:
                 return None
             if not new and meanwhile():
                 up = False
@@ -354,19 +360,22 @@ class Session:
 
     def ahead(self, url):
         """The same map on its best server, chosen before Roblox starts. The link comes back unchanged when nothing is known."""
+        return self.plan(url)[0]
+
+    def plan(self, url):
+        """Links in the order to try them: the two best servers, then the link itself, which leaves the choice to Roblox."""
         try:
             place = place_of(urllib.request.unquote(url))
         except ValueError:
-            return url
+            return [url]
         land = self.s["finder_country"]
         rows = self.offers(place, land)
         if land and not rows and (rows := self.offers(place)):
             say(self.t("No server of this map has room in {} right now. Taking the nearest one instead.", self.t(regions.NAMES.get(land, land))))
         if not rows:
-            return url
-        best = rows[0]
-        say(self.t("Nearest server with room: {}, {} ms", best["city"], best["ms"]))
-        return link(place, best["id"])
+            return [url]
+        say(self.t("Nearest server with room: {}, {} ms", rows[0]["city"], rows[0]["ms"]))
+        return [*(link(place, s["id"]) for s in rows[:2]), url]
 
     def pick(self, place, ms, tried, want, abroad=False):
         """The server to try next, or None when nothing better is known. `abroad`: the one now is not in the country that was asked for."""
@@ -419,7 +428,7 @@ class Session:
         if not self.sober.stop():
             return self.log.joined[-1] if self.log.joined else None
         self.launch(link(place, job))
-        now = self.wait_join()
+        now = self.wait_join(stuck=STUCK)
         if not now and self.sober.running() and self.sober.stop():
             self.launch(link(place))
             now = self.wait_join()
@@ -479,12 +488,16 @@ class Session:
             log.warning("flags: %s", e)
         undo = self.speed_up()
         try:
-            to, last, free = self.ahead(url) if chosen else url, None, free_choice(url) if url else self.s["finder_every"]
-            self.launch(to)
-            j = self.wait_join(seconds=120 if to != url else 1800)
-            if not j and to != url and self.sober.running() and self.sober.stop():
-                self.launch(url)                 # the chosen server filled up or closed on the way
-                j = self.wait_join(seconds=1800)
+            plan, last, free = self.plan(url) if chosen else [url], None, free_choice(url) if url else self.s["finder_every"]
+            for to in plan:                      # a server can fill up or close on the way; then the next one
+                self.launch(to)
+                # someone who never joined a game from here may still be signing in, so that start is never cut short
+                j = self.wait_join(seconds=1800, stuck=STUCK if to != plan[-1] and lately() else 0)
+                if j or to == plan[-1] or not self.sober.running():
+                    break
+                say(self.t("This server did not let you in. Trying the next one."))
+                if not self.sober.stop():
+                    break
             while j:
                 try:
                     here = game(j[1])["id"]
@@ -532,6 +545,12 @@ def always():
         return MARK in entry().read_text("utf-8")
     except OSError:
         return False
+
+
+def opener():
+    """The menu entry that opens the play button of roblox.com, or "" when nothing says."""
+    ok, out = run("xdg-mime", "query", "default", "x-scheme-handler/roblox-player")
+    return out.strip() if ok else ""
 
 
 def take_over():

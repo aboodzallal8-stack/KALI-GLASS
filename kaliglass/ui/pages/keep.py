@@ -115,13 +115,13 @@ class SettingsPage(Page):
         self.mode = mode
         anim = Toggle(s["animations"])
         anim.clicked.connect(self.ctx.set_animations)
-        flow = Toggle(s["moving_glass"])
+        flow = Toggle(s["flowing"])
         flow.clicked.connect(self.ctx.set_moving)
         bar = Toggle(s["system_titlebar"])
         bar.clicked.connect(self.ctx.set_titlebar)
         self.body.addWidget(Glass(gap=12).add(label(t("Look"), "head"), line(t("Language"), tongue), line(t("Theme of this app"), theme), line(t("Light or dark"), mode),
                                               line(t("Animations"), anim),
-                                              line(t("Moving glass"), flow, t("The background flows and the glass bends it. It uses the graphics card and rests when another window is in front.")), line(t("Use the system's title bar"), bar, t("Turn this on if you cannot move or resize the window."))))
+                                              line(t("Moving glass"), flow, t("The background flows and the glass bends it. It uses the graphics card and rests when another window is in front. If the window flickers or shows pieces twice, turn this off.")), line(t("Use the system's title bar"), bar, t("Turn this on if you cannot move or resize the window."))))
         ref = SliderRow(500, 10000, s["refresh_ms"], "ms")
         ref.s.setSingleStep(250)
         ref.settled.connect(lambda v: s.put("refresh_ms", v))

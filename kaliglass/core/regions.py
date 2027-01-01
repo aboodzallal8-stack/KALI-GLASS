@@ -8,6 +8,7 @@ import json
 import math
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from urllib.parse import quote
 
 from .util import ASSETS, data_dir, log, write_json
@@ -16,7 +17,7 @@ T = lambda s: s
 
 API = "https://apis.rovalra.com/v1/"
 FRESH = 15 * 60                      # how long a measured ping is believed
-NEAR = 4                             # cities asked for by name, so a rare near one is never missed
+NEAR = 10                            # cities asked for by name, so a rare near one is never missed
 WHOLE = 200                          # servers of Roblox's list whose city is looked up
 BIG = 4924922222                     # Brookhaven has servers in every city Roblox really uses, so it tells which cities are in use
 NAMES = {"AR": T("Argentina"), "AU": T("Australia"), "BR": T("Brazil"), "CH": T("Switzerland"), "CL": T("Chile"), "DE": T("Germany"), "FR": T("France"), "GB": T("United Kingdom"), "GR": T("Greece"),
@@ -39,6 +40,7 @@ def cities():
 
 
 _counts = {}
+trouble = {}                         # {game: why its cities are not known}, "" when RoValra does not follow the game
 
 
 def counts(place):
@@ -49,6 +51,7 @@ def counts(place):
         got = None
         try:
             d = _get(f"{API}servers/counts?place_id={int(place)}")
+            trouble[place] = ""
             if not d.get("disabled"):
                 got = {}
                 for r in d["counts"]["detailed_regions"].values():
@@ -56,6 +59,7 @@ def counts(place):
                         got[str(city)[:40]] = got.get(str(city)[:40], 0) + int(n)
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
             log.info("servers per city: %s", e)
+            trouble[place] = str(e)
         _counts[place] = time.time(), got or None
     return got or None
 
@@ -138,19 +142,35 @@ def _spots(url):
         return []
 
 
+def minutes(stamp):
+    """How long ago RoValra first saw a server, or None."""
+    try:
+        return max(0, round((time.time() - datetime.fromisoformat(stamp).timestamp()) / 60))
+    except (TypeError, ValueError):
+        return None
+
+
+def risk(s):
+    """Milliseconds a server may lose for the chance that it is full before Roblox has opened."""
+    if s["playing"] is None:
+        return 15
+    return 0 if s["maxPlayers"] - s["playing"] >= max(1, min(3, s["maxPlayers"] // 4)) else 25
+
+
 def offers(place, few=False, land=""):
-    """Servers worth joining, best first, in one country when `land` is given: [{id, city, country, ip, ms, measured, playing, maxPlayers}]. playing is None when only the city is known."""
+    """Servers worth joining, best first, in one country when `land` is given: [{id, city, country, ip, ms, measured, playing, maxPlayers, age}]. playing is None when only the city is known."""
     from . import servers
     rows, me = table(place)
-    try:
-        listed = {s["id"]: s for s in servers.public(place, few, 3) if s.get("playing", 0) < s.get("maxPlayers", 0) and (s.get("fps") or 0) >= 50}
-    except (OSError, ValueError) as e:
-        log.info("server list: %s", e)
-        listed = {}
+    listed = {}
+    for emptiest in (few, not few):              # both ends of the list: the fullest ones alone have no room left in a big game
+        try:
+            listed.update({s["id"]: s for s in servers.public(place, emptiest) if s.get("playing", 0) < s.get("maxPlayers", 0) and (s.get("fps") or 0) >= 50})
+        except (OSError, ValueError) as e:
+            log.info("server list: %s", e)
     ids = list(listed)[:WHOLE]
     asks = [f"servers/details?place_id={int(place)}&server_ids={','.join(ids[i:i + 40])}" for i in range(0, len(ids), 40)]
     asks += [f"servers/region?place_id={int(place)}&country={quote(c['country'])}&city={quote(c['city'].lower())}&cursor=0" for c in ([c for c in rows if c["country"] == land] if land else [c for c in rows if c["n"] != 0][:NEAR])]
-    with ThreadPoolExecutor(6) as pool:
+    with ThreadPoolExecutor(8) as pool:
         found = {s["server_id"]: s for answer in pool.map(_spots, asks) for s in answer if servers.re.fullmatch(servers.JOB, str(s["server_id"]))}
         away = {c["city"]: c for c in rows}
         if land:
@@ -172,13 +192,13 @@ def offers(place, few=False, land=""):
         if ms is None and guessed is None:
             continue
         out.append({"id": i, "city": city, "country": str(s.get("country") or "")[:40], "ip": str(s["ip_address"]), "ms": guessed if ms is None else ms, "measured": ms is not None,
-                    "playing": row.get("playing"), "maxPlayers": row.get("maxPlayers")})
+                    "playing": row.get("playing"), "maxPlayers": row.get("maxPlayers"), "age": minutes(s.get("first_seen"))})
     if not out:
         return out
     top = min(s["ms"] for s in out)
 
     def key(s):
         """A server that surely has room beats a slightly nearer one that may be full."""
-        ms = s["ms"] + (15 if s["playing"] is None else 0)
-        return (ms > top + 25, s["playing"] if s["playing"] is not None else 99, ms) if few else (ms, -(s["playing"] or 0))
+        ms, young = s["ms"] + risk(s), 9999 if s["age"] is None else s["age"]          # a young server is surely still there and seldom full
+        return (ms > top + 25, s["playing"] if s["playing"] is not None else 99, ms, young) if few else (ms, -(s["playing"] or 0), young)
     return sorted(out, key=key)

@@ -10,10 +10,10 @@ def features(flags):
     f = flags.get
     level = f("DFIntDebugFRMQualityLevelOverride") or 0
     tex = f("DFIntTextureQualityOverride", 3) if f("DFFlagTextureQualityOverrideEnabled") else 2
-    return {"gray": bool(f("FFlagDebugSkyGray")), "tex": int(tex), "smooth": int(f("FIntDebugForceMSAASamples", 1) or 1) > 1,
-            "shadow": not f("DFFlagDebugPauseVoxelizer") and not 0 < level < 4 and f("FIntRenderShadowIntensity", 1) != 0,
+    return {"gray": bool(f("FFlagDebugSkyGray")), "tex": max(0, int(tex) - int(f("FIntDebugTextureManagerSkipMips", 0) or 0)), "smooth": int(f("FIntDebugForceMSAASamples", 1) or 1) > 1,
+            "shadow": not f("DFFlagDebugPauseVoxelizer") and not 0 < level < 4,
             "grass": int(f("FIntFRMMaxGrassDistance", 290) or 0), "far": level == 0 or level > 7,
-            "glow": not f("FFlagDisablePostFx") and not 0 < level < 4}
+            "glow": not 0 < level < 4}
 
 
 def draw(flags, w, h, seed=3):

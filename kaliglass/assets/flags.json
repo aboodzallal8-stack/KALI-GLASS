@@ -203,16 +203,6 @@
    "start": false
   },
   {
-   "name": "FFlagDisablePostFx",
-   "category": "extra",
-   "title": "No screen effects",
-   "title_ar": "بدون مؤثرات شاشة",
-   "about": "Turns off blur, bloom, sun rays and colour effects.",
-   "about_ar": "يطفي الضبابية والتوهج وأشعة الشمس ومؤثرات الألوان.",
-   "linux": true,
-   "start": true
-  },
-  {
    "name": "FIntRobloxGuiBlurIntensity",
    "category": "extra",
    "title": "Blur behind Roblox's menu",
@@ -223,18 +213,6 @@
    "start": 0,
    "min": 0,
    "max": 10
-  },
-  {
-   "name": "FIntRenderShadowIntensity",
-   "category": "extra",
-   "title": "Shadow strength",
-   "title_ar": "قوة الظلال",
-   "about": "0 takes shadows out.",
-   "about_ar": "0 يشيل الظلال.",
-   "linux": true,
-   "start": 0,
-   "min": 0,
-   "max": 100
   },
   {
    "name": "FIntTerrainArraySliceSize",
@@ -259,36 +237,6 @@
    "start": true
   },
   {
-   "name": "DFFlagDebugRenderForceTechnologyVoxel",
-   "category": "extra",
-   "title": "Simple lighting",
-   "title_ar": "إضاءة بسيطة",
-   "about": "The oldest and lightest lighting in every map.",
-   "about_ar": "أقدم وأخف إضاءة في كل الخرائط.",
-   "linux": true,
-   "start": true
-  },
-  {
-   "name": "FFlagDebugForceFutureIsBrightPhase2",
-   "category": "extra",
-   "title": "ShadowMap lighting",
-   "title_ar": "إضاءة ShadowMap",
-   "about": "Clear shadows in every map.",
-   "about_ar": "ظلال واضحة في كل الخرائط.",
-   "linux": true,
-   "start": true
-  },
-  {
-   "name": "FFlagDebugForceFutureIsBrightPhase3",
-   "category": "extra",
-   "title": "Future lighting",
-   "title_ar": "إضاءة Future",
-   "about": "The best lighting in every map. Heavy.",
-   "about_ar": "أجمل إضاءة في كل الخرائط. ثقيلة.",
-   "linux": true,
-   "start": true
-  },
-  {
    "name": "FIntFontSizePadding",
    "category": "extra",
    "title": "Bigger text",
@@ -299,6 +247,18 @@
    "start": 2,
    "min": 1,
    "max": 6
+  },
+  {
+   "name": "FIntDebugTextureManagerSkipMips",
+   "category": "extra",
+   "title": "Smaller textures",
+   "title_ar": "خامات أصغر",
+   "about": "Leaves out the biggest steps of every texture. Higher is blurrier and lighter.",
+   "about_ar": "يترك أكبر درجات كل خامة. كل ما زاد صارت أخف وأقل وضوحاً.",
+   "linux": true,
+   "start": 1,
+   "min": 0,
+   "max": 8
   }
  ]
 }

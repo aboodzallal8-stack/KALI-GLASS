@@ -130,7 +130,7 @@ def test_every_new_map_is_searched_but_not_moves_inside_a_game(sober, monkeypatc
     seen_, alive = [], [True]
     moves = [(A, 100, "1.1.1.1"), (B, 101, "1.1.1.1"), (C, 200, "1.1.1.1"), None]          # same game, then another one
     monkeypatch.setattr(sober, "launch", lambda url: setattr(sober, "log", servers.Log(0)))
-    monkeypatch.setattr(sober, "wait_join", lambda known=(), seconds=0, meanwhile=None: moves.pop(0))
+    monkeypatch.setattr(sober, "wait_join", lambda *a, **k: moves.pop(0))
     monkeypatch.setattr(sober.sober, "running", lambda: False)
     monkeypatch.setattr(sober, "find", lambda j: seen_.append(j[0]) or j)
     sober.play("")
@@ -574,3 +574,72 @@ def test_sums():
     from kaliglass.core import quick
     assert quick.total("12*(3+4)") == "84" and quick.total("10/4") == "2.5"
     assert [quick.total(x) for x in ("5", "9**9**9", "1/0", "__import__('os')", "2024-")] == [None] * 5
+
+
+# ---------------------------------------------------------------- 1.6: servers that let you in, flags that still exist, the self-check
+def test_an_almost_full_server_is_not_the_first_choice(home, monkeypatch):
+    globe_world(monkeypatch, {"128.116.44.33": 62, "128.116.50.33": 60}, {A: 5, B: 12 - 1})
+    assert [s["id"] for s in regions.offers(1)] == [A, B]                # one free place is gone before Roblox has opened
+    now = time.strftime("%Y-%m-%dT%H:%M:%S.5Z", time.gmtime(time.time() - 600))
+    assert regions.minutes(now) in (9, 10, 11) and regions.minutes(None) is None and regions.minutes("x") is None
+
+
+def test_one_end_of_the_list_is_enough(home, monkeypatch):
+    globe_world(monkeypatch, {"128.116.44.33": 62}, {A: 5})
+    both = servers._get
+    monkeypatch.setattr(servers, "_get", lambda url: (_ for _ in ()).throw(OSError("429")) if "sortOrder=Asc" in url else both(url))
+    assert regions.offers(1)[0]["playing"] == 5
+
+
+def test_a_server_that_does_not_open_is_left_for_the_next(sober, monkeypatch):
+    import threading
+    monkeypatch.setattr(regions, "offers", lambda place, few=False, land="": rows((B, "Mumbai", 60), (C, "Mumbai", 61)))
+    monkeypatch.setattr(servers, "STUCK", 1)
+    monkeypatch.setattr(servers, "lately", lambda: [{"root": 1, "name": "x", "time": 0}])
+    monkeypatch.setattr(servers, "joins", lambda text, out: real(text.replace(B, "full"), out))
+    real = servers.joins.__wrapped__ if hasattr(servers.joins, "__wrapped__") else JOINS
+    monkeypatch.setattr(sober, "note_playing", lambda *a: None)
+    world(monkeypatch, {"c": 61})
+    log = servers.Log.look
+    monkeypatch.setattr(servers.Log, "look", lambda self: (log(self), setattr(self, "awake", self.awake or self.path and time.time() or 0))[0])
+    th = threading.Thread(target=sober.play, args=(PLAY.format("RequestGame", ""),))
+    th.start()
+    end = time.time() + 20
+    while len(sober_links(sober)) < 2 and time.time() < end:
+        time.sleep(.2)
+    time.sleep(1.5)
+    assert [u[-36:] for u in sober.links()] == [B, C] and any("did not let you in" in s for s in sober.said)
+    subprocess.run(["flatpak", "kill", "org.vinegarhq.Sober"])
+    th.join(10)
+    assert not th.is_alive()
+
+
+JOINS = servers.joins
+
+
+def sober_links(s):
+    try:
+        return s.links()
+    except OSError:
+        return []
+
+
+def test_disabled_and_silent_are_told_apart(monkeypatch):
+    regions._counts.clear()
+    monkeypatch.setattr(servers, "_get", lambda url: {"disabled": True, "counts": {}})
+    assert regions.counts(7) is None and regions.trouble[7] == ""
+    regions._counts.clear()
+    monkeypatch.setattr(servers, "_get", lambda url: (_ for _ in ()).throw(OSError("403")))
+    assert regions.counts(7) is None and regions.trouble[7] == "403"
+
+
+def test_self_check_tells_what_it_found(home, monkeypatch):
+    from kaliglass.core import checkup
+    f = ff.SoberTarget().path
+    f.parent.mkdir(parents=True)
+    f.write_text('{"fflags": {"FFlagDebugSkyGray": true, "FFlagDisablePostFx": true}}')
+    monkeypatch.setattr(servers, "_get", lambda url: {"data": [1, 2]} if "Public" in url else (_ for _ in ()).throw(OSError("403")))
+    monkeypatch.setattr(servers, "ping", lambda ip: 95)
+    t = checkup.text(checkup.look(Settings()))
+    assert "[ok] Roblox: server list: 2," in t and "[NO] RoValra: cities of the servers: OSError: 403" in t and "2 flags in ~/" in t and "allowed: 1" in t and str(home) not in t
+    assert ff.doctor({"FFlagDisablePostFx": True})["unreal"]

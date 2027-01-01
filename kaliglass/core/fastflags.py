@@ -204,6 +204,10 @@ INSTEAD = {          # flags people still pass around, and what does the same jo
 }
 
 
+# still passed around, but not among the 15,261 flags of Roblox of 2026-12-01
+GONE = {"FFlagDisablePostFx", "FFlagDisablePostFX", "FIntRenderShadowIntensity", "DFFlagDebugRenderForceTechnologyVoxel", "FFlagDebugForceFutureIsBrightPhase2", "FFlagDebugForceFutureIsBrightPhase3"}
+
+
 def instead(name):
     return next((why for part, why in INSTEAD.items() if part.lower() in name.lower()), "")
 
@@ -214,7 +218,7 @@ def doctor(flags):
     linux = {f["name"]: f["linux"] for f in catalog()["flags"]}
     out = {"works": [], "elsewhere": [], "ignored": [], "unreal": []}
     for n in flags:
-        out["works" if n in allowed and linux.get(n, True) else "elsewhere" if n in allowed else "unreal" if not FLAG_NAME.fullmatch(n) or every and n not in every else "ignored"].append(n)
+        out["works" if n in allowed and linux.get(n, True) else "elsewhere" if n in allowed else "unreal" if n in GONE or not FLAG_NAME.fullmatch(n) or every and n not in every else "ignored"].append(n)
     return out
 
 

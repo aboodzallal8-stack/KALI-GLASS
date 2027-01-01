@@ -35,6 +35,7 @@ def main():
     ap.add_argument("--shell-off", action="store_true", help="stop the glass shell and put the XFCE panel back")
     ap.add_argument("--quick", action="store_true", help="open the glass shell's search and quick controls")
     ap.add_argument("--screen", action="store_true", help="bring back the screen size and wallpaper chosen in the app, as at login")
+    ap.add_argument("--doctor", action="store_true", help="check what the Roblox part needs and print a report; changes and sends nothing")
     ap.add_argument("--play", nargs="?", const="", metavar="LINK", help="open Roblox with your settings and look for a good server")
     a = ap.parse_args()
     if a.quick:
@@ -45,6 +46,11 @@ def main():
         update.hand_over(sys.argv[1:])         # does not come back when a newer copy exists
     if a.play is not None:
         return play(a.play)
+    if a.doctor:
+        from .core import checkup
+        from .core.settings import Settings
+        print(checkup.text(checkup.look(Settings())))
+        return 0
     if a.screen:
         from .core import desktop, display
         from .core.util import log, setup_logging
