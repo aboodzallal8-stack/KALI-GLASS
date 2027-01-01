@@ -548,7 +548,6 @@
  "Solid or see-through color": "لون ثابت أو شفاف",
  "Some files are not pictures this app can read": "بعض الملفات ليست صورًا يستطيع التطبيق قراءتها",
  "Speed and full screen": "السرعة وملء الشاشة",
- "Splits your panel into three floating pieces of glass.": "يقسم شريطك إلى ثلاث قطع زجاجية عائمة.",
  "Start when I log in": "التشغيل عند تسجيل الدخول",
  "Starts when you log in": "ما يبدأ عند تسجيل الدخول",
  "Stretch": "تمديد",
@@ -739,7 +738,6 @@
  "Your files": "ملفاتك",
  "Your flags are back": "عادت إعداداتك",
  "Your own login screen is in use.": "شاشة الدخول الأصلية مستخدمة.",
- "Your panel keeps every button it has. Turning this off puts it back exactly as it was.": "يحتفظ شريطك بكل أزراره. إيقاف هذا يعيده كما كان تمامًا.",
  "Your pictures": "صورك",
  "Your ping: {} ms": "بنقك: {} ms",
  "Your present setup is backed up first, so you can come back to it.": "يُحفظ إعدادك الحالي أولًا كي تستطيع الرجوع إليه.",
@@ -986,5 +984,12 @@
  "The Home key turns it on and off while you play. It changes only the finished picture on your screen, through vkBasalt, which Sober supports. Roblox has not said whether it minds, so it is your choice.": "زر Home يشغله ويطفيه وأنت تلعب. يغيّر الصورة النهائية على شاشتك فقط عن طريق vkBasalt، وSober يدعمه. روبلوكس ما صرّحت هل تمانعه أو لا، فالقرار لك.",
  "The connection was lost. Joining the same server again.": "انقطع الاتصال. أرجّعك لنفس السيرفر.",
  "Show the game in Discord": "أظهر اللعبة في Discord",
- "Your friends see what you play. Sober does this itself.": "أصحابك يشوفون وش تلعب. Sober يسويها بنفسه."
+ "Your friends see what you play. Sober does this itself.": "أصحابك يشوفون وش تلعب. Sober يسويها بنفسه.",
+ "All apps": "كل البرامج",
+ "Search apps": "ابحث في البرامج",
+ "Splits your panel into floating pieces of glass.": "يقسم شريطك إلى قطع زجاج عائمة.",
+ "Glass island": "الجزيرة الزجاجية",
+ "In the middle of the top edge: time, date, weather, the song, and your Roblox ping. Click it for the quick panel, click the song to pause it, turn the mouse wheel on it for the volume.": "في وسط أعلى الشاشة: الوقت والتاريخ والطقس والأغنية وبنقك في روبلوكس. اضغطها تفتح اللوحة السريعة، واضغط الأغنية توقفها أو تشغلها، ودوّر عجلة الماوس فوقها تغيّر الصوت.",
+ "The first icon of the dock opens every app on one sheet of glass, with a search field.": "أول أيقونة في الشريط السفلي تفتح كل برامجك على لوح زجاج واحد مع خانة بحث.",
+ "Open windows, the clock and the load graph leave the panel, because the dock, the island and the computer card show them. Turning this off puts your panel back exactly as it was.": "النوافذ المفتوحة والساعة ورسم المعالج تطلع من الشريط، لأن الشريط السفلي والجزيرة وبطاقة الجهاز تعرضها. إيقاف هذا يعيد شريطك كما كان تمامًا."
 }

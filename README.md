@@ -47,7 +47,7 @@ Removing the app does not change your desktop back. To do that, first open **Bac
 | Page | What it does |
 |---|---|
 | Dashboard | Processor, memory, graphics card, disk and network, read live |
-| Glass shell | Real refracting glass on the desktop: your own XFCE panel split into three floating pieces, a dock, and cards for music with the words of the song, weather and the computer itself. One switch turns every program you open into glass |
+| Glass shell | Real refracting glass on the desktop: your own XFCE panel split into floating pieces, an island with the time, song and Roblox ping, a dock with every app one click away, and cards for music with the words of the song, weather and the computer itself. One switch turns every program you open into glass |
 | Login screen | LightDM's GTK login screen in glass with a greeting in Arabic and English. One password prompt; the old settings are kept and one button brings them back |
 | Themes | 12 themes, each also in dark and light. Applies to apps, window frames, panel and wallpaper |
 | Theme Studio | Make your own theme with a live preview and a readability check |

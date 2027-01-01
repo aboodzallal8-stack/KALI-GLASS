@@ -48,7 +48,7 @@ def collect():
     out |= {k.capitalize() for k in "blue teal green yellow orange red pink purple slate".split()}
     out |= {"Applications", "Window frames", "Panel", "Wallpaper", "Manual backup", "Processor", "Memory", "Graphics", "Home disk",
             "Download", "Upload", "Unknown desktop", "Blur strength", "Round window corners", "Unfocused windows", "Shadow strength"}
-    out |= {"Glass top panel", "Splits your panel into three floating pieces of glass.", "Dock", "Your apps along the bottom. Right-click an app to keep or remove it.",
+    out |= {"Glass top panel", "Splits your panel into floating pieces of glass.", "Glass island", "In the middle of the top edge: time, date, weather, the song, and your Roblox ping. Click it for the quick panel, click the song to pause it, turn the mouse wheel on it for the volume.", "All apps", "The first icon of the dock opens every app on one sheet of glass, with a search field.", "Dock", "Your apps along the bottom. Right-click an app to keep or remove it.",
             "Music card", "Shows what is playing in your browser or music app.", "Clock and weather card", "Appears once you save your city below. Drag the cards anywhere you like.",
             "Words of the song", "Shows the words in time with the music. The song's name goes to lrclib.net, a free library, to find them.", "The window you use",
             "Ignored by Roblox: {}", "Not for Linux: {}", "Not in Roblox: {}",

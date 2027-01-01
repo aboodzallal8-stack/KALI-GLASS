@@ -656,3 +656,20 @@ def test_text_values_reach_sober_as_real_ones(home):
     f.write_text("{}")
     ff.SoberTarget().write({"FFlagDebugSkyGray": "True", "FIntDebugForceMSAASamples": "4"})
     assert ff.SoberTarget().read() == {"FFlagDebugSkyGray": True, "FIntDebugForceMSAASamples": 4}
+
+
+def test_panel_leaves_out_what_the_shell_shows():
+    from kaliglass.core import panel
+    plugins = [(1, "whiskermenu", False), (2, "separator", False), (3, "tasklist", False), (4, "separator", True), (5, "cpugraph", False), (6, "separator", False), (7, "systray", False), (8, "separator", False)]
+    assert panel.trim([1, 2, 3, 4, 5, 6, 7, 8], plugins, {"tasklist", "cpugraph"}) == [1, 2, 7]
+    assert panel.trim([2, 4], plugins, set()) == []
+
+
+def test_island_never_outgrows_the_gap():
+    from kaliglass.ui import island
+    w = {"date": 90, "weather": 50, "time": 45, "ping": 60, "music": 200}
+    assert island.fit(w, 2000)[0] == ["date", "weather", "time", "ping", "music"]
+    for room in range(0, 700, 7):
+        parts, used = island.fit(w, room)
+        assert not parts or used <= room
+        assert not parts or "time" in parts

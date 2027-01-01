@@ -20,6 +20,9 @@ from .i18n import lang, set_language, t
 from .icons import pixmap
 
 
+PAD_KEY = "#all-apps"
+
+
 class Pane(QWidget):
     """A glass window that lives on the desktop."""
     PAD = 18          # room for the shadow
@@ -77,7 +80,7 @@ class Pane(QWidget):
 
 
 class PanelGlass(Pane):
-    """Three pills under the three groups of the XFCE panel."""
+    """A pill under each group of the XFCE panel."""
 
     def __init__(self, shell):
         super().__init__(shell, 19, clickable=False)
@@ -93,7 +96,8 @@ class PanelGlass(Pane):
             x -= g.x()
             a = 6 if x < 30 else x - 14
             b = g.width() - 6 if x + w > g.width() - 30 else x + w + 14
-            out.append(QRect(a, panel.TOP, b - a, panel.HEIGHT - panel.TOP))
+            r = QRect(a, panel.TOP, b - a, panel.HEIGHT - panel.TOP)
+            out.append(out.pop() | r if out and out[-1].right() + 6 > r.left() else r)          # groups that touch share one pill
         if out != self.pills:
             self.pills = out
             self.update()
@@ -132,7 +136,8 @@ class Dock(Pane):
 
     def sync(self, windows):
         known, st = self.shell.apps, self.shell.state
-        items = [{"app": known[i], "wins": [], "key": i} for i in st["pins"] if i in known]
+        items = [{"app": None, "wins": [], "key": PAD_KEY}] if self.shell.opt["pad"] else []
+        items += [{"app": known[i], "wins": [], "key": i} for i in st["pins"] if i in known]
         for w in windows:
             a = apps.match(w["cls"], known)
             key = a["id"] if a else (w["cls"] or [w["title"]])[-1]
@@ -185,6 +190,8 @@ class Dock(Pane):
         key = (it["key"], size)
         if key not in self.icons:
             pm, a = QPixmap(), it["app"]
+            if it["key"] == PAD_KEY:
+                pm = self.grid(size)
             if a and a["icon"]:
                 n = apps.icon_name(a)
                 pm = (QIcon(n) if n.startswith("/") else QIcon.fromTheme(n)).pixmap(size, size)
@@ -193,6 +200,25 @@ class Dock(Pane):
                 pm = QPixmap.fromImage(img.scaled(size, size, Qt.KeepAspectRatio, Qt.SmoothTransformation)) if img else pm
             self.icons[key] = pm if not pm.isNull() else pixmap("windows", self.ink.name(), size, 1)
         return self.icons[key]
+
+    def grid(self, size):
+        """Nine small tiles on glass."""
+        pm = QPixmap(size, size)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        g = QLinearGradient(0, 0, size, size)
+        g.setColorAt(0, QColor(self.shell.theme.accent))
+        g.setColorAt(1, QColor(self.shell.theme.accent2))
+        p.setPen(QPen(QColor(255, 255, 255, 120), size / 48))
+        p.setBrush(g)
+        p.drawRoundedRect(QRectF(0, 0, size, size).adjusted(size * .06, size * .06, -size * .06, -size * .06), size * .22, size * .22)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("white"))
+        for n in range(9):
+            p.drawRoundedRect(QRectF(size * (.24 + .19 * (n % 3)), size * (.24 + .19 * (n // 3)), size * .14, size * .14), size * .04, size * .04)
+        p.end()
+        return pm
 
     def paintEvent(self, e):
         p = QPainter(self)
@@ -222,7 +248,7 @@ class Dock(Pane):
                 p.setBrush(c)
                 p.drawRoundedRect(QRectF(cx - (8 if on else 2.5), self.height() - 8, 16 if on else 5, 4), 2, 2)
             if it is hot and self._grow > .5:
-                self.tag(p, cx, box.top() - 10, it["app"]["name"] if it["app"] else it["wins"][0]["title"] or it["key"])
+                self.tag(p, cx, box.top() - 10, t("All apps") if it["key"] == PAD_KEY else it["app"]["name"] if it["app"] else it["wins"][0]["title"] or it["key"])
         if not self.bounce:
             self._tick.stop()
 
@@ -279,6 +305,8 @@ class Dock(Pane):
         it = self.hit(e.position().x())
         if not it or e.position().y() < self.ROOM - 40:
             return
+        if it["key"] == PAD_KEY:
+            return self.shell.open_pad()
         if e.button() == Qt.RightButton:
             return self.menu(it, e.globalPosition().toPoint())
         if e.button() == Qt.MiddleButton or not it["wins"]:
@@ -678,7 +706,7 @@ class Shell:
         self.app, self.x, self.split = app, X(), False
         self.backend = desktop.detect()
         self.stamp, self.wall_key, self.wall = 0, None, QImage(8, 8, QImage.Format_RGB32)
-        self.panel = self.dock = self.music = self.weather = self.vitals = self.earth = self.quick = None
+        self.panel = self.dock = self.music = self.weather = self.vitals = self.earth = self.quick = self.island = self.pad = None
         self.games, self.key = set(), None
         self.held, self.bare = None, 0
         self.gaming = False           # a full-screen window is in front, so nothing here needs to work
@@ -719,6 +747,11 @@ class Shell:
         if self.opt["quick"]:
             self.quick = self.quick or Quick(self)
             self.quick.toggle()
+
+    def open_pad(self):
+        from .launchpad import Launchpad
+        self.pad = self.pad or Launchpad(self)
+        self.pad.toggle()
 
     def remember(self, **kw):
         shellctl.save_state(**kw)
@@ -765,6 +798,8 @@ class Shell:
                 panel.write_css(ink)
                 panel.restart_panel()
         self.panel = self._have(self.panel, o["panel"], PanelGlass)
+        from .island import Island
+        self.island = self._have(self.island, o["panel"] and o["island"] and self.split, Island)
         self.dock = self._have(self.dock, o["dock"], Dock)
         self.music = self._have(self.music, o["media"], Music)
         self.weather = self._have(self.weather, o["weather"], Weather)
@@ -785,7 +820,7 @@ class Shell:
                 self.weather.data = None
                 self.weather.ask()
         self.sync()
-        for v in (self.panel, self.dock, self.music, self.weather, self.vitals, self.earth):
+        for v in (self.panel, self.dock, self.music, self.weather, self.vitals, self.earth, self.island):
             if v:
                 v.update()
 
@@ -860,6 +895,8 @@ class Shell:
                 if r and r[1] - g.y() < 4 and r[3] <= panel.HEIGHT + 4 and r[2] > 8 and g.contains(QPoint(r[0], r[1] + 2)):
                     found.append(r)
         self.panel.sync(sorted(found) if self.split else [])
+        if self.island:
+            self.island.look()
 
     def window_icon(self, win):
         """The largest icon a window carries itself."""
@@ -914,8 +951,8 @@ def main():
     wake.activated.connect(lambda *_: [app.quit() if n == signal.SIGTERM else shell.open_quick() for n in ear.recv(64) if n in (signal.SIGTERM, signal.SIGUSR1)])
     if shell.state["night"]:
         shell.remember(night=False)               # the colours went back at logout
-    if shell.opt["panel"] and not shell.split:
-        panel.split()
+    if shell.opt["panel"] and not (shell.split and panel.hidden() == shellctl.hidden(shell.opt)):
+        panel.split(hide=shellctl.hidden(shell.opt))
         QTimer.singleShot(1500, shell.reload)
     QTimer.singleShot(60_000, shell.renew)
     again = QTimer(interval=3 * 3600 * 1000, timeout=shell.renew)

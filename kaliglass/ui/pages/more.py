@@ -21,14 +21,16 @@ class ShellPage(Page):
         self.state = State("info", "", wrap=True)
         self.login = Toggle(False)
         self.login.clicked.connect(self.autostart)
-        top.add(line(t("Turn on the glass shell"), self.on, t("Your panel keeps every button it has. Turning this off puts it back exactly as it was.")), self.state,
+        top.add(line(t("Turn on the glass shell"), self.on, t("Open windows, the clock and the load graph leave the panel, because the dock, the island and the computer card show them. Turning this off puts your panel back exactly as it was.")), self.state,
                 line(t("Start when I log in"), self.login))
         self.body.addWidget(top)
         parts = Glass(gap=10)
         parts.add(label(t("Parts"), "head"))
         self.parts = {}
-        for k, name, about in (("panel", "Glass top panel", "Splits your panel into three floating pieces of glass."),
+        for k, name, about in (("panel", "Glass top panel", "Splits your panel into floating pieces of glass."),
+                               ("island", "Glass island", "In the middle of the top edge: time, date, weather, the song, and your Roblox ping. Click it for the quick panel, click the song to pause it, turn the mouse wheel on it for the volume."),
                                ("dock", "Dock", "Your apps along the bottom. Right-click an app to keep or remove it."),
+                               ("pad", "All apps", "The first icon of the dock opens every app on one sheet of glass, with a search field."),
                                ("media", "Music card", "Shows what is playing in your browser or music app."),
                                ("lyrics", "Words of the song", "Shows the words in time with the music. The song's name goes to lrclib.net, a free library, to find them."),
                                ("weather", "Clock and weather card", "Appears once you save your city below. Drag the cards anywhere you like."),
@@ -95,9 +97,7 @@ class ShellPage(Page):
     def part(self, k, on):
         if k == "panel":
             self.ctx.safeguard()
-            later(self, lambda: shellctl.set_panel(on), self.after)
-        else:
-            shellctl.save(**{k: on})
+        later(self, lambda: shellctl.set_part(k, on), self.after)
 
     def autostart(self, on):
         self.ctx.attempt(lambda: shellctl.set_autostart(on))

@@ -15,7 +15,7 @@ from .desktop import compositor_running, session_type
 from .util import config_dir, config_home, data_dir, log, write_atomic, write_json
 
 T = lambda s: s
-DEFAULTS = {"panel": True, "dock": True, "media": True, "weather": True, "vitals": True, "earth": True, "quick": True, "lyrics": True, "city": "", "lat": 0.0, "lon": 0.0, "tint": 14, "frost": 1}
+DEFAULTS = {"panel": True, "dock": True, "media": True, "weather": True, "vitals": True, "earth": True, "quick": True, "island": True, "pad": True, "lyrics": True, "city": "", "lat": 0.0, "lon": 0.0, "tint": 14, "frost": 1}
 
 
 def options_file():
@@ -40,6 +40,11 @@ def options():
     o = _read(options_file(), DEFAULTS)
     o["tint"], o["frost"] = max(0, min(80, o["tint"])), max(0, min(4, o["frost"]))
     return o
+
+
+def hidden(o):
+    """Panel buttons that would show twice what the shell itself shows."""
+    return sorted([*(("tasklist",) if o["dock"] else ()), *(("clock", "datetime") if o["island"] else ()), *(("cpugraph", "systemload") if o["vitals"] else ())])
 
 
 def save(**changes):
@@ -86,7 +91,7 @@ def start(backend):
     if why:
         return False, why
     if options()["panel"]:
-        ok, why = panel.split()
+        ok, why = panel.split(hide=hidden(options()))
         if not ok:
             return False, why
     if not processes():
@@ -153,11 +158,15 @@ def quick():
     return False
 
 
-def set_panel(on):
-    save(panel=on)
+def set_part(k, on):
+    """Switch a part on or off. The panel gets back the buttons that no other part shows now."""
+    save(**{k: on})
+    if k != "panel" and (not options()["panel"] or panel.hidden() == hidden(options())):
+        return True, ""
     if not processes():
         return True, ""
-    r = panel.split() if on else panel.undo()
+    on = options()["panel"]
+    r = panel.split(hide=hidden(options())) if on else panel.undo()
     poke()
     return r
 

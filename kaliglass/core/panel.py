@@ -1,13 +1,16 @@
-"""Splits the user's own XFCE top panel into three floating groups, and puts it back exactly.
+"""Splits the user's own XFCE top panel into floating groups, and puts it back exactly.
 
 The original panel stays untouched in XFCE's settings. Three extra panels borrow its plugins, and the list
 of active panels points at them instead. Undoing it is pointing that list back.
 """
 import json
+import os
 import re
 import shutil
 import subprocess
 import time
+
+import psutil
 
 from .util import config_home, data_dir, log, run, write_atomic, write_json
 
@@ -113,6 +116,23 @@ def groups(plugins):
     return left, middle, right
 
 
+def hidden():
+    """The kinds of buttons the present split left out, or None when it does not say."""
+    try:
+        return json.loads(note_file().read_text("utf-8")).get("hidden")
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def trim(members, plugins, hide):
+    """Without the hidden kinds, and without lines that would now stand at an end or next to another line."""
+    kind, out = {i: k for i, k, _ in plugins}, []
+    for i in members:
+        if kind[i] not in hide and not (kind[i] == "separator" and (not out or kind[out[-1]] == "separator")):
+            out.append(i)
+    return out[:-1] if out and kind[out[-1]] == "separator" else out
+
+
 def _top_panel():
     """The panel along the top edge that holds the most."""
     best = None
@@ -124,22 +144,46 @@ def _top_panel():
     return best[0] if best else None
 
 
+def _running():
+    return [p for p in psutil.process_iter(["name", "status", "uids"])
+            if p.info["name"] == "xfce4-panel" and p.info["status"] != psutil.STATUS_ZOMBIE and p.info["uids"] and p.info["uids"].real == os.getuid()]
+
+
+def quit_panel():
+    """Waits until it is gone: a new panel that meets the old one gives up at once."""
+    if not _running():          # --quit would put an error window on the screen and wait for a click
+        return
+    run("xfce4-panel", "--quit", timeout=8)
+    for _ in range(30):
+        time.sleep(.1)
+        if not _running():
+            break
+
+
 def restart_panel():
     """xfce4-panel reads its layout only when it starts."""
-    run("xfce4-panel", "--quit", timeout=8)
-    time.sleep(.6)
+    quit_panel()
     subprocess.Popen(["xfce4-panel", "--disable-wm-check"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
-def split(ink="#ffffff"):
+def split(ink="#ffffff", hide=()):
+    """`hide`: kinds of buttons the glass shell shows in its own way. They stay in the old panel and come back with it."""
     if is_split():
-        return True, ""
+        if hidden() == sorted(hide):
+            return True, ""
+        ink = current_ink() or ink                   # split by an older version, or for other parts: begin again from the user's own panel
+        ok, why = undo()
+        if not ok:
+            return ok, why
     top = _top_panel()
     if top is None:
         return False, T("No XFCE panel was found along the top edge.")
     ids = _array(f"/panels/panel-{top}/plugin-ids")
     plugins = [(i, _get(f"/plugins/plugin-{i}"), _get(f"/plugins/plugin-{i}/expand") == "true") for i in ids]
-    parts = dict(zip((LEFT, CENTER, RIGHT), groups(plugins)))
+    left, middle, right = groups(plugins)
+    if "clock" in hide:                          # the island takes the middle
+        left, middle = left + middle, []
+    parts = {pid: trim(m, plugins, hide) for pid, m in ((LEFT, left), (CENTER, middle), (RIGHT, right))}
     active = _array("/panels")
     # names on window buttons and tiny desktop pictures do not fit into a pill
     tweaks = {f"/plugins/plugin-{i}/{'show-labels' if k == 'tasklist' else 'miniature-view'}": None for i, k, _ in plugins if k in ("tasklist", "pager")}
@@ -151,7 +195,7 @@ def split(ink="#ffffff"):
     if (config_home() / "xfce4/panel").is_dir():
         shutil.copytree(config_home() / "xfce4/panel", copy, symlinks=True)
     ok, shadow = run("xfconf-query", "-c", "xfwm4", "-p", SHADOW)
-    write_json(note_file(), {"panels": active, "top": top, "tweaks": tweaks, "launchers": launchers, "shadow": shadow if ok else None})      # written before anything changes
+    write_json(note_file(), {"panels": active, "top": top, "tweaks": tweaks, "launchers": launchers, "shadow": shadow if ok else None, "hidden": sorted(hide)})      # written before anything changes
     run("xfconf-query", "-c", "xfwm4", "-p", SHADOW, "-n", "-t", "bool", "-s", "false")
     for pad in PADS[LEFT] + PADS[RIGHT]:
         _set(f"/plugins/plugin-{pad}", "string", "separator")
@@ -195,16 +239,17 @@ def undo(restart=True):
         note, before = {}, sorted({int(n) for n in re.findall(r"^/panels/panel-(\d+)/plugin-ids$", out, re.M) if int(n) < 100})
         if not before:
             return False, T("The note about your old panel is missing. Use Backup, Restore.")
+    if restart:                                      # first, because it writes its layout when it stops
+        quit_panel()
     ok, why = _set_ints("/panels", before)
     if not ok:
+        if restart:
+            restart_panel()
         return ok, why
     for pid in (LEFT, CENTER, RIGHT):
         run("xfconf-query", "-c", CH, "-p", f"/panels/panel-{pid}", "-r", "-R")
     for p, v in note.get("tweaks", {}).items():
         run("xfconf-query", "-c", CH, "-p", p, "-r") if v is None else _set(p, "bool", v)
-    if restart:
-        run("xfce4-panel", "--quit", timeout=8)
-        time.sleep(.6)
     for p, items in note.get("launchers", {}).items():
         if items and not _texts(p):
             log.warning("panel lost the launchers in %s, putting them back", p)

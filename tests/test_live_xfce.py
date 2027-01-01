@@ -2,6 +2,7 @@
 
     KALIGLASS_LIVE=1 python3 -m pytest tests/test_live_xfce.py
 """
+import json
 import os
 import re
 import shutil
@@ -117,17 +118,24 @@ def test_glass_shell_and_way_back(be, monkeypatch):
         assert panel.is_split() and len(shellctl.processes()) == 1
         assert shellctl.start(be) == (True, "") and len(shellctl.processes()) == 1       # twice is harmless
         kept = [i for p in (101, 102, 103) for i in panel._array(f"/panels/panel-{p}/plugin-ids") if i < 9000]
-        assert sorted(kept) == sorted(had)
+        gone = {panel._get(f"/plugins/plugin-{i}") for i in set(had) - set(kept)}
+        assert set(kept) < set(had) and {"clock", "tasklist"} <= gone <= {"clock", "tasklist", "cpugraph", "separator"}       # the shell shows these itself
         x = X()
-        want = {"KALI GLASS panel", "KALI GLASS dock", "KALI GLASS vitals"}
+        want = {"KALI GLASS panel", "KALI GLASS dock", "KALI GLASS vitals", "KALI GLASS island"}
         assert pump(lambda: want <= {w["title"] for w in x.windows()}, 15)
         dock = next(w for w in x.windows() if w["title"] == "KALI GLASS dock")
         assert x.prop(dock["id"], "_NET_WM_STRUT_PARTIAL")[3] > 40
+        kind = lambda: {panel._get(f"/plugins/plugin-{i}") for p in (101, 102, 103) for i in panel._array(f"/panels/panel-{p}/plugin-ids")}
+        assert not {"clock", "tasklist"} & kind()
+        note = json.loads(panel.note_file().read_text())
+        del note["hidden"]                                                          # as an older version left it
+        panel.note_file().write_text(json.dumps(note))
+        assert shellctl.set_part("island", False) == (True, "") and "clock" in kind() and "tasklist" not in kind()
         shellctl.save(dock=False)
         assert pump(lambda: "KALI GLASS dock" not in {w["title"] for w in x.windows()}, 8)
         x.close()
     finally:
-        shellctl.save(dock=True)
+        shellctl.save(dock=True, island=True)
         assert shellctl.stop() == (True, "")
     assert not shellctl.processes() and dump() == before and ids() == had and items() == starters
     time.sleep(3)
