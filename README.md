@@ -120,8 +120,11 @@ It edits the `fflags` section of Sober's settings file (`~/.var/app/org.vinegarh
 - Changing flags is at your own risk.
 
 **Liquid glass over the game.** On the Looks tab: the finished picture of Roblox gets rounded corners, a bright rim and an edge that bends it, through vkBasalt. Roblox's own menus keep their shape.
+The switch is stored with flatpak (`flatpak override --user`), so it works however Sober is opened, and turning it off takes it out again. The app reads vkBasalt's log and says whether Roblox really drew with it.
 
-**Ping.** Ten packets to each near city give the ping, how much it jumps and what gets lost, and a steady server wins over a jumpy one. For a server that does not answer, the way to it is timed router by router, without root.
+**Flag market.** Sets other people publish on GitHub, or any GitHub link with flags, are fetched, checked against Roblox's allowlist, and flags that no longer work are replaced by what does the same job where that exists.
+
+**Ping.** Every server address near you is measured side by side, twelve packets each, in about a second. A steady server wins over a jumpy one. For a server that does not answer, the way to it is timed router by router, without root.
 
 **Other launchers that were studied for ideas:** Froststrap (MPL-2.0), FastStrap (all rights reserved), FNStrap and ApplejuiceCLI (GPL-3.0). No code or pictures of theirs are in this app.
 

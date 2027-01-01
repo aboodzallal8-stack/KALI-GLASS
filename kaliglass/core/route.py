@@ -1,4 +1,4 @@
-"""How long the way to a server is when it does not answer a ping: the same as traceroute, without root.
+"""Ping to many servers at once, and how long the way to a server is when it does not answer: the same as traceroute, without root.
 
 Packets that may pass only 1, 2, 3 ... routers are sent at once, and each router that drops one says so. The farthest answer is timed."""
 import select
@@ -9,6 +9,39 @@ import time
 
 HOPS, ROUNDS, WAIT = 30, 3, 1.0
 IP_RECVERR = 11                      # linux/in.h; Python has no name for it
+
+
+def burst(ips, count=12, gap=.05):
+    """{ip: (median ms, how much it jumps, packets lost of ten)} of those that answered, all measured side by side in about a second.
+    None when the system allows no ping without root."""
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM | socket.SOCK_NONBLOCK, socket.IPPROTO_ICMP)
+    except OSError:
+        return None
+    ips, sent, took = list(dict.fromkeys(ips))[:100], {}, {}
+    with s:
+        begun = time.perf_counter()
+        todo = [(begun + n * gap + i * gap / len(ips), n * len(ips) + i, ip) for n in range(count) for i, ip in enumerate(ips)]          # spread out, so they do not queue behind each other
+        end = (todo[-1][0] if todo else begun) + WAIT
+        while (now := time.perf_counter()) < end and sum(map(len, took.values())) < count * len(ips):
+            while todo and todo[0][0] <= now:
+                _, seq, ip = todo.pop(0)
+                sent[seq] = ip, time.perf_counter()
+                try:
+                    s.sendto(struct.pack("!BBHHH", 8, 0, 0, 0, seq) + b"kali-glass", (ip, 0))
+                except OSError:
+                    pass
+            if not select.select([s], [], [], max(0, min((todo[0][0] if todo else end) - time.perf_counter(), .2)))[0]:
+                continue
+            try:
+                data, (by, _) = s.recvfrom(128)
+            except OSError:
+                continue
+            at = time.perf_counter()
+            seq = struct.unpack("!H", data[6:8])[0] if len(data) >= 8 and data[0] == 0 else -1
+            if sent.get(seq, ("",))[0] == by:
+                took.setdefault(by, []).append((at - sent.pop(seq)[1]) * 1000)
+    return {ip: (round(statistics.median(t)), round(statistics.mean(abs(a - b) for a, b in zip(t, t[1:]))) if len(t) > 1 else 0, round(10 * (count - len(t)) / count)) for ip, t in took.items()}
 
 
 def _answers(ip, port):

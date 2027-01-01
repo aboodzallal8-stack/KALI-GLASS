@@ -20,7 +20,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 from .. import __version__
-from . import perf, regions, roblox, route, shellctl
+from . import perf, regions, roblox, route, shader, shellctl
 from .fastflags import MocktailTarget, SoberTarget, parse, presets, runner
 from .util import cache_dir, data_dir, data_home, home, log, run, write_atomic, write_json
 
@@ -173,6 +173,9 @@ def goal(wanted):
 
 def quality(ip):
     """(median round trip in ms, how much it jumps in ms, packets lost of ten), or None when the server does not answer."""
+    got = route.burst([ip])
+    if got is not None:
+        return got.get(ip)
     times = [float(v) for v in re.findall(r"time=([\d.]+)", run("ping", "-n", "-c", "10", "-i", "0.2", "-W", "1", ip, timeout=8)[1])]
     if not times:
         return None
@@ -547,6 +550,11 @@ class Session:
             self.s.put("map_left", sorted(one or ()))          # so they go even when this run ends badly
         except (OSError, ValueError) as e:
             log.warning("flags: %s", e)
+        try:
+            if shader.on():
+                shader.put(**self.s["shader"])          # also brings a setup made by an older version up to date
+        except (OSError, TypeError) as e:
+            log.warning("light over Roblox: %s", e)
         undo, over = self.speed_up(), threading.Event()
         if self.s["idle_warning"]:
             threading.Thread(target=roblox.idle_watch, args=(over, lambda n: say(self.t("You have not touched Roblox for a while. It closes the game in about {} min. Move or press a key in it.", n))), daemon=True).start()
@@ -564,6 +572,8 @@ class Session:
             if j and flags and self.log.flags is not None:          # proof instead of a promise
                 got = sum(self.log.flags.get(k) == v for k, v in flags.items())
                 say(self.t("Sober read {} of your {} flags.", got, len(flags)))
+            if j and self.sober.id == "sober" and shader.on() and not shader.drew(self.log.since):
+                say(self.t("Glass and light did not reach Roblox.") + " " + self.t(shader.trouble() or T("Sober started without the shader layer.")))
             while j:
                 try:
                     here = game(j[1])["id"]

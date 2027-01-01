@@ -77,9 +77,7 @@ def _old_logs():
 
 def _half_downloads():
     ok, out = run("xdg-user-dir", "DOWNLOAD")
-    folder = Path(out) if ok and out.startswith("/") else home() / "Downloads"
-    if folder == home():
-        return []
+    folder = Path(out) if ok and out.startswith("/") and Path(out) != home() else home() / "Downloads"          # the home folder itself means: none is set
     return [p for p in _inside(folder) if p.is_file() and p.suffix in (".part", ".crdownload", ".tmp") and time.time() - p.lstat().st_mtime > 3 * 86400]
 
 

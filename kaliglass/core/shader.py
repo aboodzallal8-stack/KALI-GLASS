@@ -1,7 +1,7 @@
 """Light and colour over Roblox with vkBasalt, an open Vulkan layer that Sober supports. Every colour table is computed here."""
 import re
 
-from .util import ASSETS, home, run, write_atomic
+from .util import ASSETS, data_home, home, run, write_atomic
 
 T = lambda s: s
 SOBER = "org.vinegarhq.Sober"
@@ -63,13 +63,44 @@ def on():
         return False
 
 
+def _log():
+    return _dir() / "kali-glass.log"
+
+
+def env():
+    """What vkBasalt needs to hear. Its log is the proof that Roblox really draws through it."""
+    return ["--env=ENABLE_VKBASALT=1", f"--env=VKBASALT_LOG_FILE={_log()}", "--env=VKBASALT_LOG_LEVEL=debug"]
+
+
+def _always(want):
+    """Tell flatpak itself, so it also works when Sober is opened by its own icon, a browser or another launcher."""
+    f = data_home() / "flatpak/overrides" / SOBER
+    text = f.read_text("utf-8") if f.is_file() else ""
+    if want:
+        if f"VKBASALT_LOG_FILE={_log()}" not in text:
+            run("flatpak", "override", "--user", *env(), SOBER)
+    elif "kali-glass.log" in text:          # only what is ours; the rest of the file is the user's
+        write_atomic(f, re.sub(rf"^(ENABLE_VKBASALT=1|VKBASALT_LOG_LEVEL=debug|VKBASALT_LOG_FILE={re.escape(str(_log()))})\n?", "", text, flags=re.M))
+
+
+def drew(since=0):
+    """When Roblox last drew through the layer, or 0."""
+    try:
+        at = _log().stat().st_mtime
+        return at if at >= since and "effectString" in _log().read_text("utf-8", "replace") else 0
+    except OSError:
+        return 0
+
+
 def put(style, strength, sharp, glass=False):
     """Used from the next start of Roblox. With nothing chosen, everything is taken out again."""
     own, kept = _conf(), _conf().with_name("vkBasalt.conf.before-kali-glass")
     sheet = _dir() / "kali-glass.fx"
     if not glass:
         sheet.unlink(missing_ok=True)
+    _always(style or sharp or glass)
     if not (style or sharp or glass):
+        _log().unlink(missing_ok=True)
         if on():
             own.unlink()
             (_dir() / "kali-glass.cube").unlink(missing_ok=True)
@@ -82,7 +113,7 @@ def put(style, strength, sharp, glass=False):
     if style:
         write_atomic(cube, table(style, strength))
     if glass:          # a copy, because Sober sees its own folder and not where this app lives
-        write_atomic(sheet, (ASSETS / "glass.fx").read_text("utf-8"))
+        write_atomic(sheet, f"#define POWER {strength / 100:.2f}\n" + (ASSETS / "glass.fx").read_text("utf-8"))
     write_atomic(own, f"{MARK}\neffects = {':'.join(n for n, use in (('lut', style), ('glass', glass), ('cas', sharp)) if use)}\nenableOnLaunch = True\ntoggleKey = Home\ncasSharpness = {sharp / 100:.2f}\n" + (f'lutFile = "{cube}"\n' if style else "")
                  + (f'glass = "{sheet}"\nreshadeTexturePath = "{_dir()}"\nreshadeIncludePath = "{_dir()}"\n' if glass else ""))          # without both folders vkBasalt takes the game down
 
@@ -110,12 +141,25 @@ def missing():
     ok, rows = run("flatpak", "list", "--runtime", "--columns=application,branch")
     if ok and any(r.split() == [LAYER, want] for r in rows.splitlines()):
         return []
-    origin = run("flatpak", "info", "--show-origin", SOBER)
-    mine = ["--user"] if run("flatpak", "info", "--user", "--show-origin", SOBER)[0] else []
-    return ["flatpak", "install", *mine, "-y", "--noninteractive", origin[1] if origin[0] and origin[1] else "flathub", f"{LAYER}//{want}"]
+    return ["flatpak", "install", "--user", "-y", "--noninteractive", "flathub", f"{LAYER}//{want}"]          # in your own folder no password is needed, and Sober finds it there too
 
 
 def install(cmd):
+    run("flatpak", "remote-add", "--user", "--if-not-exists", "flathub", "https://dl.flathub.org/repo/flathub.flatpakrepo", timeout=60)
     ok, why = run(*cmd, timeout=600)
     if not ok:
         raise OSError(why)
+
+
+def trouble():
+    """Why nothing can show, in words, or ""."""
+    from .fastflags import SoberTarget
+    try:
+        if missing():
+            return T("One free part is missing. It comes from Flathub, where Sober comes from.")
+        tg = SoberTarget()
+        if tg.option("use_opengl", False) or tg.read().get("FFlagDebugGraphicsPreferOpenGL") is True:
+            return T("Roblox is set to OpenGL, and this needs Vulkan. Turn OpenGL off under Speed and full screen, or take its flag out.")
+    except (OSError, ValueError) as e:
+        return str(e)
+    return ""

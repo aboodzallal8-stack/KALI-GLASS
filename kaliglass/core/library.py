@@ -91,6 +91,32 @@ def mend(flags):
     return out, moved
 
 
+LOW = {("RenderShadowIntensity", 0), ("DisablePostFx", True), ("DisablePostFX", True)}
+NO_GRASS = {("RenderGrassDetailStrands", 0), ("RenderGrassHeightScaler", 0)}
+
+
+def convert(flags):
+    """A set made for Windows, turned into what Roblox accepts: (flags that work, flags put in for ones that do not, frame limit or None, names left out)."""
+    flags = mend(flags)[0]
+    works = {k: flags[k] for k in ff.doctor(flags)["works"]}
+    extra, fps, left = {}, None, []
+    for k, v in flags.items():
+        n = bare(k)
+        if k in works:
+            continue
+        if n in ("TaskSchedulerTargetFps", "TargetRefreshRate") and isinstance(v, int) and v > 0:
+            fps = max(fps or 0, min(9999, max(30, v)))
+        elif (n, v) in LOW:
+            extra["DFIntDebugFRMQualityLevelOverride"] = 3          # the highest level without shadows and effects
+        elif (n, v) in NO_GRASS:
+            extra |= {"FIntFRMMaxGrassDistance": 0, "FIntFRMMinGrassDistance": 0}
+        elif n == "DebugTextureManagerSkipMips" and isinstance(v, int) and v > 0 or (n, v) == ("TerrainArraySliceSize", 0):
+            extra |= {"DFFlagTextureQualityOverrideEnabled": True, "DFIntTextureQualityOverride": 0}
+        else:
+            left.append(k)
+    return works, {k: v for k, v in extra.items() if k not in works}, fps, left
+
+
 # --------------------------------------------------------------- what people paste
 def _table(d):
     """Flags out of the shapes other launchers use: a plain table, {"flags": table}, or a list of {name, value, enabled}."""

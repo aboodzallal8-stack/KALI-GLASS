@@ -12,7 +12,7 @@ from PySide6.QtGui import QColor, QFontDatabase, QIcon, QImage, QPainter, QDeskt
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QGridLayout, QHeaderView, QLabel, QLineEdit, QListView, QPlainTextEdit,
                                QTableWidget, QTableWidgetItem, QTextEdit, QWidget)
 
-from ...core import backup, checkup, fastflags as ff, library, looks, net, regions, roblox, servers, shader, shellctl, sky
+from ...core import backup, checkup, fastflags as ff, library, looks, market, net, regions, roblox, servers, shader, shellctl, sky
 from ...core.util import slug, write_json
 from ..glass import (line, Combo, D, Glass, Page, SliderRow, Spin, State, Swatch, Tabs, Toggle, alpha, button, column, confirm, empty, label, later, row)
 from .. import scene
@@ -234,7 +234,7 @@ class FlagRow(QWidget):
 
 class FlagsPage(Page):
     title, lead = "Roblox", "Pick a mode, press start, play. Everything else is optional."
-    EXPERT = (("browse", "All flags"), ("presets", "Presets"), ("json", "JSON editor"), ("compare", "Compare"))
+    EXPERT = (("browse", "All flags"), ("market", "Flag market"), ("presets", "Presets"), ("json", "JSON editor"), ("compare", "Compare"))
 
     def build(self):
         self.target = ff.target(self.ctx.settings)
@@ -245,7 +245,7 @@ class FlagsPage(Page):
         except ValueError:
             d = None
         self.draft, self.saved, self.rows = d, {}, {}
-        self.cities, self.me, self.shop_asked = [], None, False
+        self.cities, self.me, self.shop_asked, self.layer = [], None, False, []
         # target bar
         bar = Glass(gap=10)
         self.pick = Combo([("sober", t("Sober (Roblox on Linux)")), ("mocktail", t("Mocktail (used by Masterstrap)")), ("file", t("A ClientAppSettings.json file"))], self.target.id)
@@ -271,13 +271,13 @@ class FlagsPage(Page):
         self.more = Tabs([(k, t(v)) for k, v in self.EXPERT])
         self.more.changed.connect(self.open_tab)
         self.check = State("info", "", wrap=True)
-        self.only_b = button(t("Keep only what works"), self.keep_working, "check")
+        self.only_b = button(t("Turn it into what works"), self.keep_working, "check")
         self.expert = Glass(pad=12, gap=8).add(row(label(t("Apply to"), "name"), self.pick, self.browse, None, self.away_b, self.load_b), row(self.more, None), self.count, row(self.check, self.only_b))
         self.body.addWidget(self.expert)
         self.stack = QWidget()                # only the open tab takes room
         pile = column(gap=0)
         self.stack.setLayout(pile)
-        self.views = {"easy": self.make_easy(), "servers": self.make_servers(), "looks": self.make_looks(), "browse": self.make_browse(), "play": self.make_play(), "json": self.make_json(), "presets": self.make_presets(), "compare": self.make_compare()}
+        self.views = {"easy": self.make_easy(), "servers": self.make_servers(), "looks": self.make_looks(), "browse": self.make_browse(), "play": self.make_play(), "json": self.make_json(), "market": self.make_market(), "presets": self.make_presets(), "compare": self.make_compare()}
         pile.setContentsMargins(0, 0, 0, 0)
         for v in self.views.values():
             pile.addWidget(v)
@@ -908,25 +908,30 @@ class FlagsPage(Page):
             for b in self.light_t.values():
                 b.pic.again()
         self.ctx.attempt(lambda: shader.put(**sh), t("Saved. It takes effect the next time Roblox starts."))
-        self.show_light()
+        self.ask_layer()
+        if self.layer and any(v for k, v in new.items() if k != "strength"):
+            self.add_layer()                     # without the layer a switch would only look as if it did something
 
     def show_light(self):
         sh = self.ctx.settings["shader"]
         for k, b in self.light_t.items():
             b.setChecked(k == (sh["style"] if shader.on() else ""))
         self.glass_t.setChecked(bool(sh.get("glass")) and shader.on())
-        self.strong.setEnabled(bool(sh["style"]))
+        self.strong.setEnabled(bool(sh["style"] or sh.get("glass")))
 
     def ask_layer(self):
         self.show_light()
         self.light.setVisible(not ff.SoberTarget().problem())
 
-        def done(cmd, err):
+        def done(got, err):
+            cmd, why, at = got or ([], "", 0)
             self.layer = cmd
             self.light_b.setVisible(bool(cmd))
             self.light_b.setEnabled(True)
-            self.light_s.put("warn" if err or cmd else "yes", t(str(err)) if err else t("One free part is missing. It comes from Flathub, where Sober comes from.") if cmd else t("Ready. It needs Vulkan, which Sober uses by itself."))
-        later(self, shader.missing, done)
+            if err or cmd or why:
+                return self.light_s.put("warn", t(str(err or why)))
+            self.light_s.put("yes", t("Roblox drew with it on {}.", time.strftime("%d/%m %H:%M", time.localtime(at))) if at else t("Ready. Close Roblox and start it again to see it.") if shader.on() else t("Ready. It needs Vulkan, which Sober uses by itself."))
+        later(self, lambda: (shader.missing(), shader.trouble(), shader.drew()), done)
 
     def add_layer(self):
         if confirm(self, t("Install the shader layer?"), " ".join(self.layer), t("Install")):
@@ -1017,8 +1022,11 @@ class FlagsPage(Page):
         self.check.put("warn" if dead else "yes", ".  ".join(words) + "")
 
     def keep_working(self):
-        works = ff.doctor(self.draft)["works"]
-        self.set_draft({k: v for k, v in self.draft.items() if k in works})
+        works, extra, fps, left = library.convert(self.draft)
+        if fps:
+            self.ctx.settings.put("roblox_fps", fps)
+        self.set_draft({**extra, **works})
+        self.ctx.toast(t("Works: {}   Replaced: {}   Left out: {}", len(works), len(extra) + bool(fps), len(left)))
 
     # --- speed and full screen ----------------------------------------------
     OWN = (("PerformanceStatsVisible", "Show FPS and ping in the game", "Roblox's own small display at the top of the game.", 0, ""),
@@ -1341,6 +1349,47 @@ class FlagsPage(Page):
         if f:
             self.ctx.attempt(lambda: write_json(f, self.draft), t("Flags exported"))
 
+    # --- sets from GitHub ---------------------------------------------------
+    def make_market(self):
+        self.gh = QLineEdit()
+        self.gh.setMaxLength(300)
+        self.gh.setLayoutDirection(Qt.LeftToRight)
+        self.gh.setPlaceholderText(t("Link to any GitHub page with flags"))
+        self.gh.setAccessibleName(t("Link to any GitHub page with flags"))
+        self.gh.returnPressed.connect(self.open_gh)
+        self.market_s = State("info", "", wrap=True)
+        self.goods = column(gap=8)
+        card = Glass(gap=10).add(label(t("Flag market"), "head"), label(t("Sets other people publish on GitHub, fetched now. Each one is checked against the flags Roblox accepts today, and what no longer works is replaced by what does the same job, where there is such a thing."), "sub"),
+                                 row(self.gh, button(t("Open link"), self.open_gh, "import")), self.market_s)
+        card.box.addLayout(self.goods)
+        return card
+
+    def open_gh(self):
+        if self.gh.text().strip():
+            self.ask_market(lambda link=self.gh.text(): market.open_link(link))
+
+    def ask_market(self, ask):
+        self.market_s.put("info", t("Searching"))
+
+        def done(found, err):
+            if err:
+                return self.market_s.put("no", t(str(err)))
+            empty(self.goods)
+            self.market_s.put("yes", t("Sets found: {}", len(found)))
+            for s in found:
+                what = t("Works: {}   Replaced: {}   Left out: {}", s["works"], s["extra"], len(s["left"]))
+                use = button(t("Use"), lambda s=s: self.use_goods(s), "check", tip=t("Use {}", t(s["name"])))
+                use.setEnabled(bool(s["works"] + s["extra"]))
+                self.goods.addLayout(line(f"{t(s['name'])}  \u2066{s['repo']}\u2069", use, what))
+        later(self, ask, done)
+
+    def use_goods(self, s):
+        """Only flags Roblox accepts go into the set, and the frame limit goes where Roblox reads it."""
+        self.set_draft(dict(s["flags"]))
+        if s["fps"]:
+            self.ctx.settings.put("roblox_fps", s["fps"])
+        self.ctx.toast(t("{} is ready with {} flags. Press the start button.", t(s["name"]), len(s["flags"])))
+
     # --- presets ------------------------------------------------------------
     def make_presets(self):
         w = QWidget()
@@ -1462,6 +1511,8 @@ class FlagsPage(Page):
             self.ask_map()
         if k == "looks":
             self.ask_layer()
+        if k == "market" and not self.goods.count():
+            self.ask_market(market.shelf)
         if k == "looks" and not self.shop_asked:
             self.shop_asked = True
             self.ask_shop()

@@ -2,7 +2,7 @@
 import time
 
 from .. import __version__
-from . import desktop, fastflags as ff, regions, servers
+from . import desktop, fastflags as ff, regions, servers, shader
 from .util import home, log_file, run
 
 T = lambda s: s
@@ -49,6 +49,9 @@ def look(settings):
             lost = [k for k, v in want.items() if got.get(k) != v]
             out.append((not lost, T("Flags Sober read at its last start"), f"{len(got)}" + (f", missing: {', '.join(lost)}" if lost else "")))
             break
+    if shader.on():
+        why, at = shader.trouble(), shader.drew()
+        out.append((bool(at) and not why, T("Glass and light over Roblox"), why or (f"drawn {time.strftime('%F %H:%M', time.localtime(at))}" if at else "switched on, but Roblox has not drawn with it yet")))
     return out
 
 

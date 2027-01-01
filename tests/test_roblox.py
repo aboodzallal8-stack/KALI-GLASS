@@ -43,6 +43,11 @@ def test_log_and_rank(home):
     assert servers.goal(0) == 75 and servers.goal(120) == 120
 
 
+@pytest.fixture(autouse=True)
+def no_real_ping(monkeypatch):
+    monkeypatch.setattr(servers.route, "burst", lambda ips: None)
+
+
 @pytest.fixture
 def sober(home, monkeypatch, tmp_path):
     """A pretend flatpak: `run` writes Sober's log line and stays open, `kill` ends it."""
@@ -719,7 +724,8 @@ def test_shader_files_and_start(home, monkeypatch, tmp_path):
     ff.SoberTarget().start("roblox://y")
     time.sleep(.5)
     calls = sorted((tmp_path / "calls").read_text().splitlines())
-    assert calls == ["run --env=ENABLE_VKBASALT=1 org.vinegarhq.Sober roblox://x", "run org.vinegarhq.Sober roblox://y"]
+    assert [c for c in calls if c.startswith("run")] == ["run " + " ".join(shader.env()) + " org.vinegarhq.Sober roblox://x", "run org.vinegarhq.Sober roblox://y"]
+    assert [c for c in calls if c.startswith("override")] == ["override --user " + " ".join(shader.env()) + " org.vinegarhq.Sober"]
     for s in shader.STYLES:
         assert shader.shown(s, 0, (.2, .5, .8)) == (.2, .5, .8) and shader.shown(s, 100, (.2, .5, .8)) != (.2, .5, .8)
 
@@ -740,7 +746,7 @@ esac
     (tmp_path / "flatpak").chmod(0o755)
     (tmp_path / "list").write_text("org.gnome.Platform\t49\norg.freedesktop.Platform.VulkanLayer.vkBasalt\t24.08\n")
     monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
-    assert shader.missing() == ["flatpak", "install", "-y", "--noninteractive", "flathub", "org.freedesktop.Platform.VulkanLayer.vkBasalt//25.08"]
+    assert shader.missing() == ["flatpak", "install", "--user", "-y", "--noninteractive", "flathub", "org.freedesktop.Platform.VulkanLayer.vkBasalt//25.08"]
     (tmp_path / "list").write_text("org.freedesktop.Platform.VulkanLayer.vkBasalt\t25.08\n")
     assert shader.missing() == []
 
@@ -859,3 +865,44 @@ def test_idle_warning_comes_twice_and_starts_over(monkeypatch):
     now[0], front[0], told[:] = 0.0, False, []          # busy in another window does not count as playing
     roblox.idle_watch(Stop(), told.append)
     assert told == [3, 1]
+
+
+def test_the_layer_order_stays_with_sober_and_leaves_again(home, monkeypatch):
+    from kaliglass.core import shader
+    f = home / ".local/share/flatpak/overrides/org.vinegarhq.Sober"
+    f.parent.mkdir(parents=True)
+    ours = "".join(e.removeprefix("--env=") + "\n" for e in shader.env())
+    f.write_text("[Context]\nsockets=x11;\n\n[Environment]\nMINE=1\n" + ours)
+    shader._always(False)
+    assert f.read_text() == "[Context]\nsockets=x11;\n\n[Environment]\nMINE=1\n"
+    f.write_text("[Environment]\nENABLE_VKBASALT=1\n")          # set by the user, not by this app
+    shader._always(False)
+    assert f.read_text() == "[Environment]\nENABLE_VKBASALT=1\n"
+    shader._dir().mkdir(parents=True)
+    shader._log().write_text("vkBasalt info:  effects = glass\n")
+    assert not shader.drew()                                      # loaded, but no picture was drawn
+    shader._log().write_text("vkBasalt debug: current effectString glass\n")
+    assert shader.drew() and not shader.drew(time.time() + 9)
+
+
+def test_windows_sets_become_what_roblox_accepts():
+    from kaliglass.core import library, market
+    works, extra, fps, left = library.convert({"DFIntTaskSchedulerTargetFps": "240", "FIntRenderShadowIntensity": "0", "FIntRenderGrassDetailStrands": 0, "FFlagDebugSkyGray": "True",
+                                               "DFIntConnectionMTUSize": 1472, "FIntTerrainArraySliceSize": 0, "DFIntTextureQualityOverride": 2})
+    assert works == {"FFlagDebugSkyGray": True, "DFIntTextureQualityOverride": 2} and fps == 240 and left == ["DFIntConnectionMTUSize"]
+    assert extra == {"DFIntDebugFRMQualityLevelOverride": 3, "FIntFRMMaxGrassDistance": 0, "FIntFRMMinGrassDistance": 0, "DFFlagTextureQualityOverrideEnabled": True}
+    assert ff.doctor({**works, **extra})["ignored"] == []
+    page = '# All\ntext\n## Gray sky!\n```json\n{"FFlagDebugSkyGray": "True"}\n```\nmore\n```\nnot flags\n```\n### Fps\n```\n{"DFIntTaskSchedulerTargetFps": 90}\n```\n'
+    assert market.blocks(page) == [("Gray sky", {"FFlagDebugSkyGray": "True"}), ("Fps", {"DFIntTaskSchedulerTargetFps": 90})]
+    for bad in ("https://github.com.evil.com/a/b", "http://localhost/a", "file:///etc/passwd", ""):
+        with pytest.raises(ValueError):
+            market.open_link(bad)
+
+
+def test_every_server_address_is_measured_by_itself(home, monkeypatch):
+    globe_world(monkeypatch, {}, {A: 3, B: 3})
+    asked = []
+    monkeypatch.setattr(regions.route, "burst", lambda ips: asked.append(list(ips)) or {ip: (40 if ip.startswith("128.116.44") else 70, 0, 0) for ip in ips})
+    assert [(s["city"], s["ms"], s["measured"]) for s in regions.offers(1)] == [("Frankfurt am Main", 40, True), ("Mumbai", 70, True)] and len(asked) == 1
+    regions.offers(1)
+    assert len(asked) == 2 and len(asked[1]) == 2                 # known addresses are measured again while the lists load, and only once

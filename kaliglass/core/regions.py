@@ -118,10 +118,21 @@ def known():
         return {}
 
 
-def note(city, ip, got, about=None):
-    """`got` = (ms, jumps, lost) as measured, or None for a silent server, with the worked-out ping in `about`."""
-    ms, jumps, lost = got or (None, 0, 0)
-    write_json(_book(), {**known(), city: {"ip": ip, "ms": ms, "jumps": jumps, "lost": lost, "about": about, "time": time.time()}})
+def note(found):
+    """{city: (address, (ms, jumps, lost) or None for a silent server, the worked-out ping of a silent one)}"""
+    now = time.time()
+    write_json(_book(), {**known(), **{c: {"ip": ip, "ms": got and got[0], "jumps": got[1] if got else 0, "lost": got[2] if got else 0, "about": about, "time": now} for c, (ip, got, about) in found.items()}})
+
+
+def measure(ips):
+    """{ip: (ms, jumps, lost)} of those that answer."""
+    from . import servers
+    ips = list(dict.fromkeys(ips))
+    got = route.burst(ips)
+    if got is None:          # no ping of our own allowed: the system's ping program, one run for each
+        with ThreadPoolExecutor(12) as pool:
+            got = {ip: q for ip, q in zip(ips, pool.map(servers.quality, ips[:24])) if q}
+    return got
 
 
 def table(place=0):
@@ -185,42 +196,53 @@ def rough(s):
     return s["jumps"] + 12 * max(0, s["lost"] - 1)
 
 
+def _listed(place, emptiest):
+    from . import servers
+    try:
+        return {s["id"]: s for s in servers.public(place, emptiest) if s.get("playing", 0) < s.get("maxPlayers", 0) and (s.get("fps") or 0) >= 50}
+    except (OSError, ValueError) as e:
+        log.info("server list: %s", e)
+        return {}
+
+
 def offers(place, few=False, land=""):
     """Servers worth joining, best first, in one country when `land` is given: [{id, city, country, ip, ms, measured, playing, maxPlayers, age}]. playing is None when only the city is known."""
     from . import servers
-    rows, me = table(place)
-    listed = {}
-    for emptiest in (few, not few):              # both ends of the list: the fullest ones alone have no room left in a big game
-        try:
-            listed.update({s["id"]: s for s in servers.public(place, emptiest) if s.get("playing", 0) < s.get("maxPlayers", 0) and (s.get("fps") or 0) >= 50})
-        except (OSError, ValueError) as e:
-            log.info("server list: %s", e)
-    ids = list(listed)[:WHOLE]
-    asks = [f"servers/details?place_id={int(place)}&server_ids={','.join(ids[i:i + 40])}" for i in range(0, len(ids), 40)]
-    asks += [f"servers/region?place_id={int(place)}&country={quote(c['country'])}&city={quote(c['city'].lower())}&cursor=0" for c in ([c for c in rows if c["country"] == land] if land else [c for c in rows if c["n"] != 0][:NEAR])]
-    with ThreadPoolExecutor(8) as pool:
+    old = known()
+    with ThreadPoolExecutor(12) as pool:
+        # everything that waits for the network goes at the same time; the cities seen before are measured meanwhile
+        lists = [pool.submit(_listed, place, e) for e in (few, not few)]          # both ends of the list: the fullest ones alone have no room left in a big game
+        early = pool.submit(measure, [k["ip"] for k in old.values()]) if old else None
+        for job in [pool.submit(servers.where), pool.submit(counts, place), pool.submit(cities)]:
+            job.exception()                                                       # table() asks again and handles what went wrong
+        rows, me = table(place)
+        listed = {**lists[0].result(), **lists[1].result()}
+        ids = list(listed)[:WHOLE]
+        asks = [f"servers/details?place_id={int(place)}&server_ids={','.join(ids[i:i + 40])}" for i in range(0, len(ids), 40)]
+        asks += [f"servers/region?place_id={int(place)}&country={quote(c['country'])}&city={quote(c['city'].lower())}&cursor=0" for c in ([c for c in rows if c["country"] == land] if land else [c for c in rows if c["n"] != 0][:NEAR])]
         found = {s["server_id"]: s for answer in pool.map(_spots, asks) for s in answer if servers.re.fullmatch(servers.JOB, str(s["server_id"]))}
         away = {c["city"]: c for c in rows}
         if land:
             found = {i: s for i, s in found.items() if away.get(str(s["city"])[:40], {}).get("country") == land}
-        first = {}
+        got, doors = early.result() if early else {}, {}
         for s in found.values():
-            first.setdefault(str(s["city"])[:40], str(s["ip_address"]))
-        # only the nearest ones are worth a measurement; the distance of the others already rules them out
-        near = sorted(first, key=lambda c: away.get(c, {}).get("ms") or 9999)[:8]
-        old = known()
-        ask = [c for c in near if old.get(c, {}).get("time", 0) < time.time() - FRESH]
+            doors.setdefault(str(s["city"])[:40], []).append(str(s["ip_address"]))
+        near = sorted(doors, key=lambda c: away.get(c, {}).get("ms") or 9999)[:12]          # the distance of the others already rules them out
+        asked = {k["ip"] for k in old.values()}
+        new = list(dict.fromkeys(ip for c in near for ip in dict.fromkeys(doors[c]) if ip not in asked))[:80]
+        if new:
+            got = {**got, **measure(new)}          # each address by itself, not one for the whole city
+        best = {c: min((ip for ip in doors[c] if ip in got), key=lambda ip: got[ip][0], default=None) for c in near}
+        mute = [c for c in near[:8] if not best[c] and me and c in away and old.get(c, {}).get("time", 0) < time.time() - FRESH]
         bent = bend(me) if me else 1
-
-        def look(c):
-            got = servers.quality(first[c])
-            return got, None if got or not me or c not in away else silent(first[c], km(me, away[c]["at"]), bent)
-        for c, (got, about) in zip(ask, pool.map(look, ask)):
-            note(c, first[c], got, about)
+        about = dict(zip(mute, pool.map(lambda c: silent(doors[c][0], km(me, away[c]["at"]), bent), mute)))
+        note({**{c: (ip, got[ip], None) for c, ip in best.items() if ip}, **{c: (doors[c][0], None, ms) for c, ms in about.items()}})
     now, out = known(), []
     for i, s in found.items():
         city, row = str(s["city"])[:40], listed.get(i, {})
-        k = now.get(city, {})
+        k, own = now.get(city, {}), got.get(str(s["ip_address"]))
+        if own:
+            k = {**k, "ms": own[0], "jumps": own[1], "lost": own[2]}
         ms = k.get("ms")
         guessed = k["about"] if k.get("about") is not None else away.get(city, {}).get("ms")
         if ms is None and guessed is None:
