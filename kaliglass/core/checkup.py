@@ -42,6 +42,13 @@ def look(settings):
     logs = [f for f in logs if f.is_file() and not f.is_symlink()][-5:]
     joined = [(f, j) for f in logs for j in servers.joins(f.read_text("utf-8", "replace")[:20_000_000])]
     out.append((bool(joined) if logs else None, T("Servers in Sober's last logs"), f"{len(logs)} logs, {len(joined)} servers" + (f", last: map {joined[-1][1][1]} at {joined[-1][1][2]}" if joined else "")))
+    for f in reversed(logs):
+        got = servers.loaded(f.read_text("utf-8", "replace")[:2_000_000])
+        if got is not None:
+            want = settings["flags_on"] or {}
+            lost = [k for k, v in want.items() if got.get(k) != v]
+            out.append((not lost, T("Flags Sober read at its last start"), f"{len(got)}" + (f", missing: {', '.join(lost)}" if lost else "")))
+            break
     return out
 
 

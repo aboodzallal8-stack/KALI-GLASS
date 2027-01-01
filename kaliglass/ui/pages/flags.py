@@ -670,11 +670,15 @@ class FlagsPage(Page):
         self.chosen.addWidget(shot(pic, 64))
         self.chosen.addWidget(name, 1)
         self.join_b.setEnabled(True)
+        if g["place"] in servers.APART:
+            self.offers = []
+            empty(self.found)
+            return self.found.addWidget(State("warn", t(servers.APART_WHY), wrap=True))
         self.look_up()
 
     def pick_land(self, *_):
         self.ctx.settings.put("finder_country", self.land.currentData() or "")
-        self.look_up() if self.place else self.turn()
+        self.look_up() if self.place and self.place not in servers.APART else self.turn()
 
     def pick_city(self, city):
         c = next((c for c in self.cities if c["city"] == city), None)

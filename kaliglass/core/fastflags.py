@@ -4,6 +4,7 @@ Written from scratch for Linux. It edits documented configuration files only and
 """
 import base64
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -284,7 +285,12 @@ class SoberTarget:
     def start(self, link=""):
         if not shutil.which("flatpak"):
             raise OSError(T("flatpak is not installed, so Roblox cannot be started from here."))
-        subprocess.Popen(["flatpak", "run", self.flatpak, *([link] if link else [])], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        cmd = ["flatpak", "run", self.flatpak, *([link] if link else [])]
+        if Path("/run/systemd/system").is_dir():          # started by a browser's own process Roblox can crash while joining: vinegarhq/sober issue 2625
+            keep = [f"--setenv={k}={os.environ[k]}" for k in ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "LANG") if os.environ.get(k)]
+            if run("systemd-run", "--user", "--collect", "--quiet", *keep, *cmd)[0]:
+                return
+        subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
     # --- Sober's own options ------------------------------------------------
     def option(self, name, default):

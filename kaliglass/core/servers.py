@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from .. import __version__
 from . import perf, regions, roblox, shellctl
-from .fastflags import MocktailTarget, SoberTarget, runner
+from .fastflags import MocktailTarget, SoberTarget, parse, runner
 from .util import cache_dir, data_dir, data_home, home, log, run, write_atomic, write_json
 
 T = lambda s: s
@@ -29,6 +29,9 @@ JOB = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
 TRIES = 4
 GAIN = 15            # ms a server must be nearer before it is worth a new start
 AGAIN = 10 * 60      # seconds between looks for a better server while playing
+# Murder Mystery 2, as game and as place. github.com/vinegarhq/sober/issues/2630, December 2026
+APART = {66654135, 142823291}
+APART_WHY = T("Murder Mystery 2 moves players who use Sober to separate servers, mostly with bots. No program can choose the server there. Play it in Roblox on Windows or on a phone.")
 STUCK = 60           # seconds Roblox may run without joining before the server counts as full or closed
 
 
@@ -258,11 +261,21 @@ def joins(text, out=None):
     return out
 
 
+def loaded(text):
+    """The flags Sober says it read at this start, or None when its log does not tell."""
+    m = re.search(r"using config: (\{.*?^\})", text, re.S | re.M)
+    try:
+        flags = parse(m[1], strict=False).get("fflags", {}) if m else None
+        return flags if isinstance(flags, dict) else None
+    except ValueError:
+        return None
+
+
 class Log:
     """Follows the log of one run, reading only what was added since the last look."""
 
     def __init__(self, since):
-        self.since, self.path, self.at, self.rest, self.joined, self.awake = since, None, 0, "", [], 0
+        self.since, self.path, self.at, self.rest, self.joined, self.awake, self.flags = since, None, 0, "", [], 0, None
 
     def look(self):
         folders = home() / ".var/app/org.vinegarhq.Sober/data/sober/sober_logs", home() / ".local/state/mocktail/logs/sessions"
@@ -277,6 +290,7 @@ class Log:
             raw = f.read(20_000_000)
         self.at += len(raw)
         lines, _, self.rest = (self.rest + raw.decode("utf-8", "replace")).rpartition("\n")
+        self.flags = loaded(lines) if self.flags is None else self.flags
         if not self.awake and "[FLog::" in lines:
             self.awake = time.time()          # Roblox itself runs now, not the download before it
         joins(lines, self.joined)
@@ -367,6 +381,8 @@ class Session:
         try:
             place = place_of(urllib.request.unquote(url))
         except ValueError:
+            return [url]
+        if place in APART:
             return [url]
         land = self.s["finder_country"]
         rows = self.offers(place, land)
@@ -498,6 +514,9 @@ class Session:
                 say(self.t("This server did not let you in. Trying the next one."))
                 if not self.sober.stop():
                     break
+            if j and self.s["flags_on"] and self.log.flags is not None:          # proof instead of a promise
+                got = sum(self.log.flags.get(k) == v for k, v in self.s["flags_on"].items())
+                say(self.t("Sober read {} of your {} flags.", got, len(self.s["flags_on"])))
             while j:
                 try:
                     here = game(j[1])["id"]
@@ -506,7 +525,10 @@ class Session:
                 if here != last:                 # a new map; moves inside one game are left alone
                     self.s.reload()              # the country may have been changed in the app meanwhile
                     free = free if last is None else self.s["finder_every"] and not wished()
-                    if self.s["finder"] and free:
+                    if here in APART and self.s["finder"]:
+                        say(self.t(APART_WHY))
+                        free = False
+                    elif self.s["finder"] and free:
                         j = self.find(j) or j
                     elif self.s["finder"] and (words := self.distance(j[2])[1]):
                         say(words)

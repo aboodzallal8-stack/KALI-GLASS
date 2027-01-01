@@ -15,17 +15,17 @@ from kaliglass.core import display, effects, fastflags as ff, live, login, looks
 from kaliglass.core.settings import Settings
 
 A, B, C, D = (f"{c * 8}-0000-4000-8000-000000000000" for c in "abcd")
-PLAY = "roblox-player:1+launchmode:play+gameinfo:SECRET+placelauncherurl:https%3A%2F%2Fwww.roblox.com%2FGame%2FPlaceLauncher.ashx%3Frequest%3D{}%26placeId%3D142823291{}+channel:"
+PLAY = "roblox-player:1+launchmode:play+gameinfo:SECRET+placelauncherurl:https%3A%2F%2Fwww.roblox.com%2FGame%2FPlaceLauncher.ashx%3Frequest%3D{}%26placeId%3D4924922222{}+channel:"
 
 
 def test_links():
-    for text in ("142823291", "https://www.roblox.com/games/142823291/Murder-Mystery-2", "https://www.roblox.com/ar/games/142823291", PLAY.format("RequestGame", ""), servers.link(142823291)):
-        assert servers.place_of(text) == 142823291, text
+    for text in ("4924922222", "https://www.roblox.com/games/4924922222/Murder-Mystery-2", "https://www.roblox.com/ar/games/4924922222", PLAY.format("RequestGame", ""), servers.link(4924922222)):
+        assert servers.place_of(text) == 4924922222, text
     for text in ("", "hello", "https://example.com/12"):
         with pytest.raises(ValueError):
             servers.place_of(text)
     assert servers.link(5, "x&evil=1") == "roblox://experiences/start?placeId=5"
-    assert servers.free_choice(PLAY.format("RequestGame", "%26isPlayTogetherGame%3Dfalse")) and servers.free_choice(servers.link(142823291))
+    assert servers.free_choice(PLAY.format("RequestGame", "%26isPlayTogetherGame%3Dfalse")) and servers.free_choice(servers.link(4924922222))
     for url in (PLAY.format("RequestPrivateGame", "%26accessCode%3Dx"), PLAY.format("RequestFollowUser", "%26userId%3D1"), PLAY.format("RequestGameJob", "%26gameId%3Dx"), servers.link(1, A), ""):
         assert not servers.free_choice(url), url
 
@@ -55,7 +55,7 @@ def sober(home, monkeypatch, tmp_path):
 if [ "$1" = kill ]; then kill $(cat {pids}); exit; fi
 echo $$ > {pids}; echo "$3" >> {tmp_path}/links
 job=$(echo "$3" | sed -n 's/.*gameInstanceId=//p'); job=${{job:-{A}}}
-sleep .3; echo "Joining game '$job' place 142823291 at 128.116.0.$(echo $job | cut -c1 | tr abcd 1234)" > {logs}/$$.log
+sleep .3; echo "Joining game '$job' place 4924922222 at 128.116.0.$(echo $job | cut -c1 | tr abcd 1234)" > {logs}/$$.log
 i=0; while [ $i -lt 300 ]; do sleep .1; i=$((i+1)); done
 """)
     (bin_ / "flatpak").chmod(0o755)
@@ -116,7 +116,7 @@ def test_play_waits_for_the_game_and_puts_things_back(sober, monkeypatch):
     steps = []
     monkeypatch.setattr(sober, "speed_up", lambda: [lambda: steps.append("back")])
     import threading
-    th = threading.Thread(target=sober.play, args=(servers.link(142823291),))
+    th = threading.Thread(target=sober.play, args=(servers.link(4924922222),))
     th.start()
     time.sleep(3)
     assert th.is_alive() and steps == [] and sober.said
@@ -336,10 +336,10 @@ def rows(*what):
 
 def test_the_link_opens_on_the_best_server_and_a_near_first_one_is_left_for_a_nearer(sober, monkeypatch):
     monkeypatch.setattr(regions, "offers", lambda place, few=False, land="": rows((C, "Doha", 20), (B, "Mumbai", 60)))
-    assert sober.ahead(PLAY.format("RequestGame", "")).endswith(f"placeId=142823291&gameInstanceId={C}")
+    assert sober.ahead(PLAY.format("RequestGame", "")).endswith(f"placeId=4924922222&gameInstanceId={C}")
     world(monkeypatch, {"a": 80, "c": 21})
     assert sober.find(first(sober))[0] == C and len(sober.links()) == 1
-    assert sober.pick(142823291, 30, {}, 0) is None                          # 10 ms are not worth a new start
+    assert sober.pick(4924922222, 30, {}, 0) is None                          # 10 ms are not worth a new start
 
 
 def test_a_website_link_goes_straight_to_the_best_server(sober, monkeypatch):
@@ -461,9 +461,9 @@ def test_a_server_picked_by_hand_is_left_alone(sober, monkeypatch):
 
 
 def test_search_and_shop_answers(monkeypatch):
-    game = {"universeId": 66, "rootPlaceId": 142823291, "name": "Murder Mystery 2", "playerCount": 5, "creatorName": "N"}
+    game = {"universeId": 66, "rootPlaceId": 4924922222, "name": "Murder Mystery 2", "playerCount": 5, "creatorName": "N"}
     monkeypatch.setattr(servers, "_get", lambda url: {"searchResults": [{"contentGroupType": "Game", "contents": [game, {**game, "isSponsored": True}]}, {"contentGroupType": "User", "contents": [{}]}]})
-    assert servers.search("murder & 2") == [{"id": 66, "name": "Murder Mystery 2", "place": 142823291, "players": 5, "by": "N"}]
+    assert servers.search("murder & 2") == [{"id": 66, "name": "Murder Mystery 2", "place": 4924922222, "players": 5, "by": "N"}]
     thing = {"id": 5, "itemType": "Asset", "assetType": 8, "name": "Headless Head", "price": 95}
     monkeypatch.setattr(servers, "_get", lambda url: {"data": [thing, {**thing, "price": None}, {**thing, "isOffSale": True}, {**thing, "id": 6, "itemType": "Bundle", "bundleType": 4}]})
     assert [(i["id"], i["bundle"]) for i in servers.shop("x", lambda i: True)] == [(6, True), (5, False)]
@@ -643,3 +643,54 @@ def test_self_check_tells_what_it_found(home, monkeypatch):
     t = checkup.text(checkup.look(Settings()))
     assert "[ok] Roblox: server list: 2," in t and "[NO] RoValra: cities of the servers: OSError: 403" in t and "2 flags in ~/" in t and "allowed: 1" in t and str(home) not in t
     assert ff.doctor({"FFlagDisablePostFx": True})["unreal"]
+
+
+# ---------------------------------------------------------------- 1.6.1: what Sober read, maps that sort their players, a start of its own
+SAID = """info: app: fs_init
+info: app: using config: {
+    "use_opengl": false,
+    "fflags": {
+        "FFlagDebugSkyGray": true,
+        "DFIntTextureQualityOverride": 3
+    },
+    "enable_gamemode": true
+}
+info: app: lifecycle: check_security delta=1ms
+"""
+
+
+def test_flags_sober_says_it_read(home):
+    assert servers.loaded(SAID) == {"FFlagDebugSkyGray": True, "DFIntTextureQualityOverride": 3} and servers.loaded("nothing") is None and servers.loaded("using config: {\n  broken\n}\n") is None
+    from kaliglass.core import checkup
+    d = home / ".var/app/org.vinegarhq.Sober/data/sober/sober_logs"
+    d.mkdir(parents=True)
+    (d / "a.log").write_text(SAID)
+    s = Settings()
+    s["flags_on"] = {"FFlagDebugSkyGray": True, "FIntDebugForceMSAASamples": 4}
+    assert (False, "Flags Sober read at its last start", "2, missing: FIntDebugForceMSAASamples") in checkup.look(s)
+
+
+def test_a_map_that_sorts_its_players_is_left_alone(sober, monkeypatch):
+    monkeypatch.setattr(regions, "offers", lambda *a, **k: 1 / 0)
+    assert sober.plan(servers.link(142823291)) == [servers.link(142823291)]
+    moves = [(A, 142823291, "1.1.1.1"), None]
+    monkeypatch.setattr(servers, "game", lambda place: {"id": 66654135, "name": "MM2", "root": place})
+    monkeypatch.setattr(sober, "launch", lambda url: setattr(sober, "log", servers.Log(0)))
+    monkeypatch.setattr(sober, "wait_join", lambda *a, **k: moves.pop(0))
+    monkeypatch.setattr(sober.sober, "running", lambda: False)
+    monkeypatch.setattr(sober, "find", lambda j: 1 / 0)
+    sober.play("")
+    assert any("Windows" in s for s in sober.said)
+
+
+def test_sober_starts_on_its_own(home, monkeypatch, tmp_path):
+    (tmp_path / "systemd-run").write_text(f'#!/bin/sh\necho "$@" > {tmp_path}/call\n')
+    (tmp_path / "flatpak").write_text("#!/bin/sh\n")
+    for n in ("systemd-run", "flatpak"):
+        (tmp_path / n).chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+    monkeypatch.setenv("DISPLAY", ":7")
+    monkeypatch.setattr(ff.Path, "is_dir", lambda self: True)
+    ff.SoberTarget().start("roblox://x")
+    call = (tmp_path / "call").read_text()
+    assert "--user" in call and "--setenv=DISPLAY=:7" in call and call.strip().endswith("flatpak run org.vinegarhq.Sober roblox://x")
