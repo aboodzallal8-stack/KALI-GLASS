@@ -673,3 +673,18 @@ def test_island_never_outgrows_the_gap():
         parts, used = island.fit(w, room)
         assert not parts or used <= room
         assert not parts or "time" in parts
+
+
+def test_snow_only_in_winter():
+    import datetime
+    from kaliglass.ui import snow
+    for month, day, on in ((12, 14, False), (12, 15, True), (1, 1, True), (1, 15, True), (1, 16, False), (7, 1, False)):
+        assert snow.in_season(datetime.date(2027, month, day)) is on
+
+
+def test_preset_takes_the_current_set(home):
+    from kaliglass.core import fastflags as ff
+    pid = ff.save_preset("Mine", {"FIntDebugForceMSAASamples": 1})
+    ff.update_preset(pid, {"DFIntDebugFRMQualityLevelOverride": 0})
+    got = next(p for p in ff.presets() if p["id"] == pid)
+    assert got["name"] == "Mine" and got["flags"] == {"DFIntDebugFRMQualityLevelOverride": 0}

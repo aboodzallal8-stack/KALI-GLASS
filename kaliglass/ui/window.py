@@ -17,6 +17,7 @@ from .pages.keep import BackupPage, SettingsPage
 from .pages.more import CleanPage, DisplayPage, LoginPage, ShellPage
 from .pages.look import StudioPage, ThemesPage, WallpaperPage, screen_size, screens
 from .pages.system import CompatPage, DashboardPage, DesktopPage, EffectsPage, PerformancePage, WindowsPage
+from .snow import Snow
 
 PAGES = [("dashboard", "Dashboard", DashboardPage), None,
          ("shell", "Glass shell", ShellPage), ("login", "Login screen", LoginPage), ("themes", "Themes", ThemesPage), ("studio", "Theme Studio", StudioPage), ("wallpaper", "Wallpaper", WallpaperPage), None,
@@ -492,6 +493,7 @@ class Window(QMainWindow):
         v.setSpacing(10)
         v.addLayout(head)
         v.addLayout(body, 1)
+        self.snow = Snow(self.root, lambda: ctx.settings["snow"])
         self.toast = Toast(self.root)
         for seq in ("Ctrl+K", "Ctrl+F"):
             QShortcut(QKeySequence(seq), self, activated=self.search.setFocus)

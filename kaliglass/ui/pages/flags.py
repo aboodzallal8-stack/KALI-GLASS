@@ -1367,6 +1367,7 @@ class FlagsPage(Page):
                     button(t("Add to mine"), lambda p=p, n=name: self.use(p, n, True)),
                     button("", lambda p=p: self.export_preset(p), "export", "icon", t("Export {}", name)))
             if not p["builtin"]:
+                r.addWidget(button("", lambda p=p, n=name: self.update_preset(p, n), "refresh", "icon", t("Replace {} with the current set", name)))
                 r.addWidget(button("", lambda p=p, n=name: self.delete_preset(p, n), "trash", "icon", t("Delete {}", name)))
             r.setStretch(1, 1)
             self.pbox.addWidget(Glass(pad=14).add(r))
@@ -1390,6 +1391,13 @@ class FlagsPage(Page):
         f, _ = QFileDialog.getSaveFileName(self, t("Export preset"), f"{slug(p['name'])}.json", "JSON (*.json)")
         if f:
             self.ctx.attempt(lambda: write_json(f, {"name": p["name"], "note": p["note"], "flags": p["flags"]}), t("Preset exported"))
+
+    def update_preset(self, p, name):
+        if not self.draft:
+            return self.ctx.toast(t("This set is empty. Turn on some flags first."), "warn")
+        if confirm(self, t("Replace {} with the current set", name), t("Its old flags are lost."), t("Replace"), True):
+            if self.ctx.attempt(lambda: ff.update_preset(p["id"], self.draft), t("Preset saved")):
+                self.fill_presets()
 
     def delete_preset(self, p, name):
         if confirm(self, t("Delete {}?", name), t("The preset file is removed. This cannot be undone."), t("Delete"), True):

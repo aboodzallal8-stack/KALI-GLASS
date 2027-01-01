@@ -505,5 +505,12 @@ def save_preset(name, flags):
     return pid
 
 
+def update_preset(pid, flags):
+    """Put these flags into one of the user's own presets; its name stays."""
+    check(flags)
+    f = presets_dir() / f"{Path(pid).name}.json"
+    write_json(f, {**parse(f.read_text("utf-8")), "flags": flags})
+
+
 def delete_preset(pid):
     (presets_dir() / f"{Path(pid).name}.json").unlink(missing_ok=True)
