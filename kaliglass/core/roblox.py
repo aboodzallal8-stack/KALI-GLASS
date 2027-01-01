@@ -40,6 +40,34 @@ def toggle_fullscreen():
 F11 = 0xffc8
 
 
+IDLE = (17 * 60, 19 * 60)          # Roblox ends the game after 20 minutes without a key or the mouse
+
+
+def idle_watch(stop, tell, step=5):
+    """Call tell(minutes left) before Roblox closes the game. Only what is pressed while Roblox is in front counts, as it does for Roblox."""
+    from .x11 import X
+    try:
+        x = X()
+    except OSError as e:
+        return log.info("idle warning: %s", e)
+    last, told = time.time(), 0
+    try:
+        while not stop.wait(step):
+            now, games = time.time(), windows(x)
+            if not games:
+                last = now
+            elif any(w["active"] for w in games):
+                last = max(last, now - x.idle())
+            due = sum(now - last >= s for s in IDLE)
+            if due > told:
+                tell(20 - IDLE[due - 1] // 60)
+            told = due
+    except OSError as e:
+        log.info("idle warning: %s", e)
+    finally:
+        x.close()
+
+
 def fullscreen_when_open(seconds=150):
     """Keep each window Roblox opens full screen while it starts up: the game's engine can put it back into a window after the first
     request. The moment F11 is pressed the choice is the player's and nothing is asked again."""

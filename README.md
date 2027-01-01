@@ -119,6 +119,12 @@ It edits the `fflags` section of Sober's settings file (`~/.var/app/org.vinegarh
 - *Speed and full screen* sets full screen, the frame limit, Sober's graphics mode and NVIDIA's maximum performance.
 - Changing flags is at your own risk.
 
+**Liquid glass over the game.** On the Looks tab: the finished picture of Roblox gets rounded corners, a bright rim and an edge that bends it, through vkBasalt. Roblox's own menus keep their shape.
+
+**Ping.** Ten packets to each near city give the ping, how much it jumps and what gets lost, and a steady server wins over a jumpy one. For a server that does not answer, the way to it is timed router by router, without root.
+
+**Other launchers that were studied for ideas:** Froststrap (MPL-2.0), FastStrap (all rights reserved), FNStrap and ApplejuiceCLI (GPL-3.0). No code or pictures of theirs are in this app.
+
 **About the reference project.** [4anti/Roblox-Fastflag-Manager](https://github.com/4anti/Roblox-Fastflag-Manager) (PolyForm Noncommercial 1.0.0) was studied for its features. It is Windows-only and also applies flags by writing into the memory of the running Roblox process. None of its code, data or images are used here. Memory writing, "undetectable" mode and in-game hotkeys were left out on purpose: they get around Roblox's allowlist and can get an account banned.
 
 ## Safety

@@ -572,12 +572,15 @@ class FlagsPage(Page):
         a = Glass(gap=10)
         back = Toggle(s["rejoin"])
         back.clicked.connect(lambda on: s.put("rejoin", on))
+        idle = Toggle(s["idle_warning"])
+        idle.clicked.connect(lambda on: s.put("idle_warning", on))
         self.auto_state = State("info", "", wrap=True)
         a.add(line(t("Best server on every map, by itself"), self.auto, t("Open Roblox any way you like and pick a map. KALI GLASS finds out in which city each server is, measures your ping to it, and puts you in the nearest one that has room.")),
               self.auto_state,
               line(t("I am joining friends now"), friend, t("Leaves the servers you pick inside Roblox alone. Links to private servers and friends are never changed.")),
               line(t("A nearer server appears while I play"), watch, t("Looked for every 10 minutes. Moving starts the map again, so you lose what the map does not save.")),
               line(t("Join again when the connection drops"), back, t("Opens the same server again, up to 3 times in 10 minutes. Not after a kick, after being idle, or when you leave.")),
+              line(t("Warn me before Roblox closes the game for being idle"), idle, t("A message after 17 and 19 minutes without mouse or keyboard in Roblox. A gamepad is not seen.")),
               line(t("Happy with a ping of"), want), line(t("Try first"), few))
         self.recent, self.link_ = Glass(gap=8), Glass(gap=10)
         self.link_.hide()
@@ -640,7 +643,8 @@ class FlagsPage(Page):
         self.recent.setVisible(bool(games))
         self.recent.add(label(t("Played lately"), "head"))
         for g in games:
-            ms = t("Your ping: {} ms", g["ping"]) if g.get("ping") else ""
+            long = g.get("spent", 0) // 60
+            ms = "   ".join(w for w in (t("Your ping: {} ms", g["ping"]) if g.get("ping") else "", "" if not long else t("Played {} min", long) if long < 120 else t("Played {} hours", long // 60)) if w)
             r = row(column(label(str(g["name"]), "name"), *([label(ms, "sub")] if ms else [])), button(t("Play"), lambda g=g: self.closed() and self.launch(servers.link(g["root"])), "rocket"))
             r.setStretch(0, 1)
             self.recent.add(r)
@@ -745,7 +749,7 @@ class FlagsPage(Page):
         to = None
         if best:
             self.where.setText(t("Best server: {}, {} ms", best["city"], best["ms"]))
-            self.about.setText(t("Measured from your computer just now.") if best["measured"] else t("Judged by distance, because this server does not answer a ping."))
+            self.about.setText(t("Measured from your computer just now.") if best["measured"] else t("Worked out from the route and the distance, because this server does not answer a ping."))
             to = at.get(best["city"])
         elif now:
             self.where.setText(t("You are playing {} in {}", now["name"] or "Roblox", now["city"] or "–"))
@@ -804,6 +808,8 @@ class FlagsPage(Page):
         empty(self.found)
         for s in self.offers[:8]:
             n = t("Players: {} of {}", s["playing"], s["maxPlayers"]) if s["playing"] is not None else t("Players: not known")
+            if s["measured"]:
+                n += "  " + (t("Loses packets") if s["lost"] > 1 else t("Ping jumps by {} ms", s["jumps"]) if s["jumps"] > 8 else t("Steady"))
             if s["age"] is not None:
                 n += "  " + (t("Open for {} min", s["age"]) if s["age"] < 120 else t("Open for {} hours", s["age"] // 60))
             r = row(column(label(f"{s['city']}  \u200e{'' if s['measured'] else '~'}{s['ms']} ms", "name"), label(n, "sub")), button(t("Join"), lambda j=s["id"]: self.closed() and self.launch(servers.link(self.place, j))), gap=14)
@@ -853,7 +859,9 @@ class FlagsPage(Page):
         self.sharp.settled.connect(lambda n: self.shine(sharp=n))
         self.light_s, self.light_b = State("info", "", wrap=True), button(t("Install the shader layer"), self.add_layer, "import", "main")
         self.light_b.hide()
-        light.add(label(t("Light and colours"), "head"), self.light_g, line(t("Strength"), self.strong), line(t("Sharpness"), self.sharp, t("Makes edges and textures crisper.")),
+        self.glass_t = Toggle(bool(sh.get("glass")))
+        self.glass_t.clicked.connect(lambda on: self.shine(glass=on))
+        light.add(label(t("Liquid glass and light"), "head"), line(t("Liquid glass"), self.glass_t, t("The game lies behind a sheet of glass: rounded corners, a bright rim, and an edge that bends the picture. The middle stays as it is, so aiming does not change. Roblox's own menus keep their shape.")), self.light_g, line(t("Strength"), self.strong), line(t("Sharpness"), self.sharp, t("Makes edges and textures crisper.")),
                   row(self.light_s, self.light_b), label(t("The Home key turns it on and off while you play. It changes only the finished picture on your screen, through vkBasalt, which Sober supports. Roblox has not said whether it minds, so it is your choice."), "sub", True))
         light.hide()
         self.light = light
@@ -906,6 +914,7 @@ class FlagsPage(Page):
         sh = self.ctx.settings["shader"]
         for k, b in self.light_t.items():
             b.setChecked(k == (sh["style"] if shader.on() else ""))
+        self.glass_t.setChecked(bool(sh.get("glass")) and shader.on())
         self.strong.setEnabled(bool(sh["style"]))
 
     def ask_layer(self):

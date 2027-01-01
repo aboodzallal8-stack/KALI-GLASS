@@ -20,7 +20,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 from .. import __version__
-from . import perf, regions, roblox, shellctl
+from . import perf, regions, roblox, route, shellctl
 from .fastflags import MocktailTarget, SoberTarget, parse, presets, runner
 from .util import cache_dir, data_dir, data_home, home, log, run, write_atomic, write_json
 
@@ -171,11 +171,18 @@ def goal(wanted):
     return wanted or (max(50, round(best * 1.25)) if best else 90)
 
 
+def quality(ip):
+    """(median round trip in ms, how much it jumps in ms, packets lost of ten), or None when the server does not answer."""
+    times = [float(v) for v in re.findall(r"time=([\d.]+)", run("ping", "-n", "-c", "10", "-i", "0.2", "-W", "1", ip, timeout=8)[1])]
+    if not times:
+        return None
+    return round(statistics.median(times)), round(statistics.mean(abs(a - b) for a, b in zip(times, times[1:]))) if len(times) > 1 else 0, 10 - len(times)
+
+
 def ping(ip):
     """Median round trip in ms, or None when the server does not answer."""
-    ok, out = run("ping", "-n", "-c", "5", "-i", "0.25", "-W", "1", ip, timeout=8)
-    times = [float(v) for v in re.findall(r"time=([\d.]+)", out)]
-    return round(statistics.median(times)) if ok and times else None
+    q = quality(ip)
+    return q and q[0]
 
 
 @functools.lru_cache(128)
@@ -193,12 +200,12 @@ def where(ip=""):
 
 
 def guess(ip):
-    """Ping judged by distance, for servers that do not answer."""
+    """Ping worked out from the route and the distance, for servers that do not answer."""
     try:
         me, there = ([math.degrees(v) for v in where(i)[:2]] for i in ("", ip))
     except (OSError, ValueError, KeyError, TypeError):
         return None
-    return regions.by_distance(regions.km(me, there))
+    return regions.silent(ip, regions.km(me, there), regions.bend(me))
 
 
 # --------------------------------------------------------------- games played lately
@@ -245,7 +252,17 @@ def played(place, ms):
     except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
         log.info("no name for game %s: %s", place, e)
         return
-    write_json(_lately(), [{**g, "time": time.time(), "ping": ms}, *[x for x in lately() if x.get("root") != g["root"]]][:12])
+    old = next((x for x in lately() if x["root"] == g["root"]), {})
+    write_json(_lately(), [{**g, "time": time.time(), "ping": ms, "spent": old.get("spent", 0)}, *[x for x in lately() if x["root"] != g["root"]]][:12])
+
+
+def spend(universe, seconds):
+    """Add to the time played on this map."""
+    rows = lately()
+    for g in rows:
+        if g.get("id") == universe:
+            g["spent"] = round(g.get("spent", 0) + seconds)
+            write_json(_lately(), rows)
 
 
 # --------------------------------------------------------------- Sober's log
@@ -374,7 +391,7 @@ class Session:
         if ms is not None:
             return ms, self.t("Your ping: {} ms", ms)
         ms = guess(ip) if ip else None
-        return ms, self.t("About {} ms, judged by distance", ms) if ms is not None else ""
+        return ms, self.t("About {} ms, worked out from the route", ms) if ms is not None else ""
 
     def offers(self, place, land=""):
         """Servers with their city, best first. The answer is kept for a minute."""
@@ -530,7 +547,9 @@ class Session:
             self.s.put("map_left", sorted(one or ()))          # so they go even when this run ends badly
         except (OSError, ValueError) as e:
             log.warning("flags: %s", e)
-        undo = self.speed_up()
+        undo, over = self.speed_up(), threading.Event()
+        if self.s["idle_warning"]:
+            threading.Thread(target=roblox.idle_watch, args=(over, lambda n: say(self.t("You have not touched Roblox for a while. It closes the game in about {} min. Move or press a key in it.", n))), daemon=True).start()
         try:
             plan, last, free = self.plan(url) if chosen else [url], None, free_choice(url) if url else self.s["finder_every"]
             for to in plan:                      # a server can fill up or close on the way; then the next one
@@ -563,9 +582,11 @@ class Session:
                     played(j[1], seen().get(j[0], [None])[0])
                     self.next = time.time() + AGAIN
                     self.note_playing(j, seen().get(j[0], [None])[0])
-                last = here
+                last, since = here, time.time()
                 j = self.wait_join({x[0] for x in self.log.joined} | {j[0]}, 12 * 3600, lambda j=j: self.rejoin(j) or self.better(j, free))
+                spend(here, time.time() - since)
         finally:
+            over.set()
             _playing().unlink(missing_ok=True)
             if one and not self.sober.running():
                 try:

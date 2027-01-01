@@ -395,7 +395,7 @@ def test_light_and_map_flags(make, home, monkeypatch):
     assert asked == [["flatpak", "install", "x"]] and p.light_b.isHidden()
     p.light_t["night"].click()
     p.sharp.settled.emit(30)
-    assert shader.on() and p.ctx.settings["shader"] == {"style": "night", "strength": 70, "sharp": 30} and p.light_t["night"].isChecked()
+    assert shader.on() and p.ctx.settings["shader"] == {"style": "night", "strength": 70, "sharp": 30, "glass": False} and p.light_t["night"].isChecked()
     assert p.lit("night", 50, 30).pixelColor(5, 3).lightness() < p.lit("", 50, 30).pixelColor(5, 3).lightness()
     p.light_t[""].click()
     p.sharp.settled.emit(0)

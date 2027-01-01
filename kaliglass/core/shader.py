@@ -1,7 +1,7 @@
 """Light and colour over Roblox with vkBasalt, an open Vulkan layer that Sober supports. Every colour table is computed here."""
 import re
 
-from .util import home, run, write_atomic
+from .util import ASSETS, home, run, write_atomic
 
 T = lambda s: s
 SOBER = "org.vinegarhq.Sober"
@@ -63,10 +63,13 @@ def on():
         return False
 
 
-def put(style, strength, sharp):
-    """Used from the next start of Roblox. No style and no sharpness takes everything out again."""
+def put(style, strength, sharp, glass=False):
+    """Used from the next start of Roblox. With nothing chosen, everything is taken out again."""
     own, kept = _conf(), _conf().with_name("vkBasalt.conf.before-kali-glass")
-    if not style and not sharp:
+    sheet = _dir() / "kali-glass.fx"
+    if not glass:
+        sheet.unlink(missing_ok=True)
+    if not (style or sharp or glass):
         if on():
             own.unlink()
             (_dir() / "kali-glass.cube").unlink(missing_ok=True)
@@ -78,7 +81,10 @@ def put(style, strength, sharp):
     cube = _dir() / "kali-glass.cube"
     if style:
         write_atomic(cube, table(style, strength))
-    write_atomic(own, f"{MARK}\neffects = {':'.join(n for n, use in (('lut', style), ('cas', sharp)) if use)}\nenableOnLaunch = True\ntoggleKey = Home\ncasSharpness = {sharp / 100:.2f}\n" + (f'lutFile = "{cube}"\n' if style else ""))
+    if glass:          # a copy, because Sober sees its own folder and not where this app lives
+        write_atomic(sheet, (ASSETS / "glass.fx").read_text("utf-8"))
+    write_atomic(own, f"{MARK}\neffects = {':'.join(n for n, use in (('lut', style), ('glass', glass), ('cas', sharp)) if use)}\nenableOnLaunch = True\ntoggleKey = Home\ncasSharpness = {sharp / 100:.2f}\n" + (f'lutFile = "{cube}"\n' if style else "")
+                 + (f'glass = "{sheet}"\nreshadeTexturePath = "{_dir()}"\nreshadeIncludePath = "{_dir()}"\n' if glass else ""))          # without both folders vkBasalt takes the game down
 
 
 # --------------------------------------------------------------- the layer itself

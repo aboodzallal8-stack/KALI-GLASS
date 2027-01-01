@@ -90,6 +90,15 @@ class X:
                         "skip": "_NET_WM_STATE_SKIP_TASKBAR" in state, "fullscreen": "_NET_WM_STATE_FULLSCREEN" in state})
         return out
 
+    def idle(self):
+        """Seconds since the mouse or the keyboard was last used. OSError without the screen saver library."""
+        s = CDLL("libXss.so.1")
+        s.XScreenSaverQueryInfo.argtypes = [c_void_p, c_ulong, c_void_p]
+        info = (c_ulong * 8)()          # XScreenSaverInfo: window, state and kind (two ints), since, idle, mask
+        if not s.XScreenSaverQueryInfo(self.d, self.root, info):
+            raise OSError(95, "XScreenSaver")
+        return info[3] / 1000
+
     def pressed(self, keysym):
         """True while this key is held down."""
         held, k = create_string_buffer(32), self.x.XKeysymToKeycode(self.d, keysym)

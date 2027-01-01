@@ -6,11 +6,13 @@ of a server; the ping to that address is then measured from this computer. Sent 
 import functools
 import json
 import math
+import statistics
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from urllib.parse import quote
 
+from . import route
 from .util import ASSETS, data_dir, log, write_json
 
 T = lambda s: s
@@ -18,7 +20,7 @@ T = lambda s: s
 API = "https://apis.rovalra.com/v1/"
 FRESH = 15 * 60                      # how long a measured ping is believed
 NEAR = 10                            # cities asked for by name, so a rare near one is never missed
-WHOLE = 200                          # servers of Roblox's list whose city is looked up
+WHOLE = 400                          # servers of Roblox's list whose city is looked up
 BIG = 4924922222                     # Brookhaven has servers in every city Roblox really uses, so it tells which cities are in use
 NAMES = {"AR": T("Argentina"), "AU": T("Australia"), "BR": T("Brazil"), "CH": T("Switzerland"), "CL": T("Chile"), "DE": T("Germany"), "FR": T("France"), "GB": T("United Kingdom"), "GR": T("Greece"),
          "ID": T("Indonesia"), "IE": T("Ireland"), "IL": T("Israel"), "IN": T("India"), "IT": T("Italy"), "JP": T("Japan"), "MX": T("Mexico"), "MY": T("Malaysia"), "NL": T("Netherlands"),
@@ -84,6 +86,24 @@ def by_distance(far):
     return round(12 + far * .0155)
 
 
+def bend(me, old=None):
+    """How much longer your ping is than distance alone says, learned from the cities that do answer. 1 until two are known."""
+    at = {c["city"]: c["at"] for c in cities()}
+    ratio = [k["ms"] / by_distance(km(me, at[c])) for c, k in (known() if old is None else old).items() if k["ms"] is not None and c in at]
+    return min(2.5, max(.6, statistics.median(ratio))) if len(ratio) > 1 else 1
+
+
+def silent(ip, far, bent=1):
+    """Ping to a server that does not answer. The farthest router on the way counts when it is so far off that it must stand near the server."""
+    judged = by_distance(far) * bent
+    try:
+        ms, arrived = route.farthest(ip) or (0, False)
+    except OSError as e:
+        log.info("route to %s: %s", ip, e)
+        ms, arrived = 0, False
+    return ms if arrived or max(far / 100, judged * .6) <= ms <= judged * 2 else round(judged)          # light in fibre needs 1 ms for 100 km and back
+
+
 # --------------------------------------------------------------- what is known about each city
 def _book():
     return data_dir() / "cities.json"
@@ -98,8 +118,10 @@ def known():
         return {}
 
 
-def note(city, ip, ms):
-    write_json(_book(), {**known(), city: {"ip": ip, "ms": ms, "time": time.time()}})
+def note(city, ip, got, about=None):
+    """`got` = (ms, jumps, lost) as measured, or None for a silent server, with the worked-out ping in `about`."""
+    ms, jumps, lost = got or (None, 0, 0)
+    write_json(_book(), {**known(), city: {"ip": ip, "ms": ms, "jumps": jumps, "lost": lost, "about": about, "time": time.time()}})
 
 
 def table(place=0):
@@ -113,10 +135,11 @@ def table(place=0):
         me = None
     n = counts(place) if place else None
     usual = n is None and counts(BIG) or {}
+    bent = bend(me, old) if me else 1
     for c in cities():
         k = old.get(c["city"], {})
         ms = k.get("ms")
-        out.append({**c, "ms": ms if ms is not None else by_distance(km(me, c["at"])) if me else None, "measured": ms is not None,
+        out.append({**c, "ms": next((v for v in (ms, k.get("about")) if v is not None), round(by_distance(km(me, c["at"])) * bent) if me else None), "measured": ms is not None,
                     "n": n.get(c["city"], 0) if n else 0 if usual and c["city"] not in usual else None})
     return sorted(out, key=lambda c: (c["n"] == 0, 9999 if c["ms"] is None else c["ms"])), me
 
@@ -157,6 +180,11 @@ def risk(s):
     return 0 if s["maxPlayers"] - s["playing"] >= max(1, min(3, s["maxPlayers"] // 4)) else 25
 
 
+def rough(s):
+    """Milliseconds a server loses because its ping jumps or packets get lost. One lost of ten can be chance."""
+    return s["jumps"] + 12 * max(0, s["lost"] - 1)
+
+
 def offers(place, few=False, land=""):
     """Servers worth joining, best first, in one country when `land` is given: [{id, city, country, ip, ms, measured, playing, maxPlayers, age}]. playing is None when only the city is known."""
     from . import servers
@@ -182,16 +210,22 @@ def offers(place, few=False, land=""):
         near = sorted(first, key=lambda c: away.get(c, {}).get("ms") or 9999)[:8]
         old = known()
         ask = [c for c in near if old.get(c, {}).get("time", 0) < time.time() - FRESH]
-        for c, ms in zip(ask, pool.map(lambda c: servers.ping(first[c]), ask)):
-            note(c, first[c], ms)
+        bent = bend(me) if me else 1
+
+        def look(c):
+            got = servers.quality(first[c])
+            return got, None if got or not me or c not in away else silent(first[c], km(me, away[c]["at"]), bent)
+        for c, (got, about) in zip(ask, pool.map(look, ask)):
+            note(c, first[c], got, about)
     now, out = known(), []
     for i, s in found.items():
         city, row = str(s["city"])[:40], listed.get(i, {})
-        ms = now.get(city, {}).get("ms")
-        guessed = away.get(city, {}).get("ms")
+        k = now.get(city, {})
+        ms = k.get("ms")
+        guessed = k["about"] if k.get("about") is not None else away.get(city, {}).get("ms")
         if ms is None and guessed is None:
             continue
-        out.append({"id": i, "city": city, "country": str(s.get("country") or "")[:40], "ip": str(s["ip_address"]), "ms": guessed if ms is None else ms, "measured": ms is not None,
+        out.append({"id": i, "city": city, "country": str(s.get("country") or "")[:40], "ip": str(s["ip_address"]), "ms": guessed if ms is None else ms, "measured": ms is not None, "jumps": k.get("jumps", 0), "lost": k.get("lost", 0),
                     "playing": row.get("playing"), "maxPlayers": row.get("maxPlayers"), "age": minutes(s.get("first_seen"))})
     if not out:
         return out
@@ -199,6 +233,6 @@ def offers(place, few=False, land=""):
 
     def key(s):
         """A server that surely has room beats a slightly nearer one that may be full."""
-        ms, young = s["ms"] + risk(s), 9999 if s["age"] is None else s["age"]          # a young server is surely still there and seldom full
+        ms, young = s["ms"] + risk(s) + rough(s), 9999 if s["age"] is None else s["age"]          # a young server is surely still there and seldom full
         return (ms > top + 25, s["playing"] if s["playing"] is not None else 99, ms, young) if few else (ms, -(s["playing"] or 0), young)
     return sorted(out, key=key)

@@ -19,7 +19,7 @@ DEFAULTS = {
     "map_flags": {},           # {map: preset} used instead of your own flags on that map
     "map_left": [],            # flags of such a set that are still in Sober's file
     "rejoin": False,           # open the same server again when the connection is lost
-    "shader": {"style": "", "strength": 70, "sharp": 0},
+    "shader": {"style": "", "strength": 70, "sharp": 0, "glass": False},
     "flags_off": {},           # switched off but not forgotten, with their values
     "wallpapers": [],
     "picom": {},
@@ -29,6 +29,7 @@ DEFAULTS = {
     "auto_update": True,
     "roblox_fullscreen": True,
     "roblox_power": True,
+    "idle_warning": True,      # say so before Roblox closes the game because nobody plays
     "finder": True,            # look for a better server when the ping is high
     "finder_every": True,      # also for maps picked inside Roblox itself
     "finder_taken": False,     # the menu entry was offered once

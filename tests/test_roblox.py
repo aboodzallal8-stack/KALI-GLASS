@@ -62,6 +62,7 @@ i=0; while [ $i -lt 300 ]; do sleep .1; i=$((i+1)); done
     monkeypatch.setenv("PATH", f"{bin_}:{os.environ['PATH']}")
     monkeypatch.setattr(servers, "say", lambda s: said.append(s))
     monkeypatch.setattr(servers, "guess", lambda ip: None)
+    monkeypatch.setattr(servers, "ping", lambda ip: None)
     monkeypatch.setattr(regions, "offers", lambda place, few=False, land="": [])                  # the cities cannot be asked
     monkeypatch.setattr(servers, "game", lambda place: {"id": place // 10, "name": f"Game {place}", "root": place})
     monkeypatch.setattr(servers.roblox, "full_power", lambda: None)
@@ -295,6 +296,8 @@ def globe_world(monkeypatch, pings, listed, region=()):
     import math
     monkeypatch.setattr(servers, "where", lambda ip="": (*(math.radians(v) for v in RIYADH), "Riyadh"))
     monkeypatch.setattr(servers, "ping", lambda ip: pings.get(ip))
+    monkeypatch.setattr(servers, "quality", lambda ip: pings.get(ip) and (pings[ip], 0, 0))
+    monkeypatch.setattr(regions.route, "farthest", lambda ip: None)
     regions.cities.cache_clear()
     sites = {A: ("Frankfurt am Main", "128.116.44.33"), B: ("Mumbai", "128.116.50.33"), C: ("Doha", "128.116.60.33"), D: ("Singapore", "128.116.70.33")}
     entry = lambda i: {"server_id": i, "city": sites[i][0], "country": "x", "ip_address": sites[i][1], "datacenter_id": 1}
@@ -783,3 +786,76 @@ def test_only_a_broken_line_joins_again(sober, home, monkeypatch):
     assert not sober.rejoin((A, 7, None))                                # off until asked for
     sober.s["rejoin"] = True
     assert [sober.rejoin((A, 7, None)) for _ in range(4)] == [True, True, True, False] and hops == [(7, A)] * 3
+
+
+def test_glass_over_the_game(home):
+    from kaliglass.core import shader
+    d = home / ".var/app/org.vinegarhq.Sober/config/vkBasalt"
+    shader.put("", 70, 0, True)
+    text = (d / "vkBasalt.conf").read_text()
+    assert "effects = glass\n" in text and f'reshadeIncludePath = "{d}"' in text and f'reshadeTexturePath = "{d}"' in text and "technique" in (d / "kali-glass.fx").read_text()
+    shader.put("night", 70, 20, True)
+    assert "effects = lut:glass:cas\n" in (d / "vkBasalt.conf").read_text()
+    shader.put("", 70, 0)
+    assert not list(d.iterdir())
+
+
+def test_silent_servers_and_steady_ones(home, monkeypatch):
+    from kaliglass.core import regions, route
+    way = {"r": None}
+    monkeypatch.setattr(route, "farthest", lambda ip: way["r"])
+    far = regions.by_distance(5000)
+    assert regions.silent("1.1.1.1", 5000) == round(far)                        # nobody answered
+    way["r"] = (round(far * 1.3), False)
+    assert regions.silent("1.1.1.1", 5000) == round(far * 1.3)                  # a router near the server
+    way["r"] = (9, False)
+    assert regions.silent("1.1.1.1", 5000) == round(far)                        # a router near home says nothing
+    way["r"] = (20, True)
+    assert regions.silent("1.1.1.1", 5000) == 20
+    me = [50.0, 8.0]
+    two = regions.cities()[:2]
+    old = {c["city"]: {"ms": regions.by_distance(regions.km(me, c["at"])) * 1.5} for c in two}
+    assert 1.4 < regions.bend(me, old) < 1.6 and regions.bend(me, {}) == 1
+    assert regions.rough({"jumps": 0, "lost": 1}) == 0 and regions.rough({"jumps": 30, "lost": 3}) == 54
+    out = "\n".join(f"64 bytes: time={v} ms" for v in (40, 42, 40, 42))
+    monkeypatch.setattr(servers, "run", lambda *a, **k: (True, out))
+    assert servers.quality("1.1.1.1") == (41, 2, 6)
+    monkeypatch.setattr(servers, "run", lambda *a, **k: (False, ""))
+    assert servers.quality("1.1.1.1") is None
+
+
+def test_time_played_adds_up(home, monkeypatch):
+    monkeypatch.setattr(servers, "game", lambda p: {"id": p + 1, "name": "Map", "root": p})
+    servers.played(5000, 40)
+    servers.spend(5001, 90)
+    servers.played(6000, 40)
+    servers.played(5000, 30)
+    servers.spend(5001, 30)
+    assert servers.lately()[0]["spent"] == 120 and servers.lately()[1]["spent"] == 0
+
+
+def test_idle_warning_comes_twice_and_starts_over(monkeypatch):
+    from kaliglass.core import roblox, x11
+    now, told, front = [0.0], [], [True]
+
+    class FakeX:
+        def windows(self):
+            return [{"cls": ["sober"], "type": "_NET_WM_WINDOW_TYPE_NORMAL", "active": front[0]}]
+
+        def idle(self):
+            return now[0] if now[0] < 1300 else now[0] - 1300
+
+        def close(self):
+            pass
+
+    class Stop:
+        def wait(self, s):
+            now[0] += 60
+            return now[0] > 2000
+    monkeypatch.setattr(x11, "X", FakeX)
+    monkeypatch.setattr(roblox.time, "time", lambda: now[0])
+    roblox.idle_watch(Stop(), told.append)
+    assert told == [3, 1]
+    now[0], front[0], told[:] = 0.0, False, []          # busy in another window does not count as playing
+    roblox.idle_watch(Stop(), told.append)
+    assert told == [3, 1]
