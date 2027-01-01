@@ -205,21 +205,18 @@ INSTEAD = {          # flags people still pass around, and what does the same jo
 }
 
 
-# still passed around, but not among the 15,261 flags of Roblox of 2026-12-01
-GONE = {"FFlagDisablePostFx", "FFlagDisablePostFX", "FIntRenderShadowIntensity", "DFFlagDebugRenderForceTechnologyVoxel", "FFlagDebugForceFutureIsBrightPhase2", "FFlagDebugForceFutureIsBrightPhase3"}
-
-
 def instead(name):
     return next((why for part, why in INSTEAD.items() if part.lower() in name.lower()), "")
 
 
 def doctor(flags):
     """What each flag of a set really does: works, elsewhere (allowed, but not on Linux), ignored by Roblox, or not a flag at all."""
-    allowed, every = allowlist()[0], every_flag()
+    from . import library
+    allowed = allowlist()[0]
     linux = {f["name"]: f["linux"] for f in catalog()["flags"]}
     out = {"works": [], "elsewhere": [], "ignored": [], "unreal": []}
     for n in flags:
-        out["works" if n in allowed and linux.get(n, True) else "elsewhere" if n in allowed else "unreal" if n in GONE or not FLAG_NAME.fullmatch(n) or every and n not in every else "ignored"].append(n)
+        out["works" if n in allowed and linux.get(n, True) else "elsewhere" if n in allowed else "unreal" if not FLAG_NAME.fullmatch(n) or library.state(n, allowed) == "none" else "ignored"].append(n)
     return out
 
 
@@ -269,6 +266,7 @@ class SoberTarget:
 
     def write(self, flags):
         check(flags)
+        flags = {k: natural(k, v) for k, v in flags.items()}          # sets from Windows launchers hold "True" and "120" as text
         write_atomic(self.path, self.render(flags))
         if self.read() != flags:
             raise OSError(T("The file did not keep the new flags"))
@@ -417,10 +415,10 @@ class FileTarget(SoberTarget):
             return {}
         flags = parse(self._text(), strict=False)
         check(flags)
-        return flags
+        return {k: natural(k, v) for k, v in flags.items()}
 
     def render(self, flags):
-        return json.dumps(flags, indent=4, ensure_ascii=False) + "\n"
+        return json.dumps({k: str(v) for k, v in flags.items()}, indent=4, ensure_ascii=False) + "\n"          # text values, as Windows launchers write them
 
     def write(self, flags):
         if self.path.exists():   # this file is outside the app's backups, so keep a copy beside it

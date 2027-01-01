@@ -51,7 +51,7 @@ def collect():
     out |= {"Glass top panel", "Splits your panel into three floating pieces of glass.", "Dock", "Your apps along the bottom. Right-click an app to keep or remove it.",
             "Music card", "Shows what is playing in your browser or music app.", "Clock and weather card", "Appears once you save your city below. Drag the cards anywhere you like.",
             "Words of the song", "Shows the words in time with the music. The song's name goes to lrclib.net, a free library, to find them.", "The window you use",
-            "Ignored by Roblox: {}", "Not for Linux: {}", "No longer in Roblox: {}",
+            "Ignored by Roblox: {}", "Not for Linux: {}", "Not in Roblox: {}",
             "Computer card", "Processor, graphics card and memory, with their heat.",
             "Show where the server is", "Sober tells the server's country when you join.", "Sharper picture on 4K screens", "Leave it off on a normal screen.",
             "GameMode", "Gives the game more processor time while it runs.", "OpenGL instead of Vulkan", "Only for crashes or a black screen. Vulkan is faster on NVIDIA."}

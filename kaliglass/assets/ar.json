@@ -942,5 +942,22 @@
  "No longer in Roblox: {}": "انحذفت من روبلوكس: {}",
  "Murder Mystery 2 moves players who use Sober to separate servers, mostly with bots. No program can choose the server there. Play it in Roblox on Windows or on a phone.": "ماب Murder Mystery 2 ينقل لاعبين Sober لسيرفرات منفصلة أغلبها بوتات. ما فيه برنامج يقدر يختار السيرفر فيه. العبه من روبلوكس على ويندوز أو الجوال.",
  "Sober read {} of your {} flags.": "Sober قرأ {} من {} من فلاقاتك.",
- "Flags Sober read at its last start": "الفلاقات اللي قرأها Sober في آخر تشغيل"
+ "Flags Sober read at its last start": "الفلاقات اللي قرأها Sober في آخر تشغيل",
+ "Not in Roblox: {}": "مو موجودة في روبلوكس: {}",
+ "Not found in Roblox of December 2026. It most likely does nothing, in any launcher.": "مو موجود في روبلوكس ديسمبر 2026. غالباً ما يسوي شي في أي مشغّل.",
+ "Every flag of Roblox": "كل فلاقات روبلوكس",
+ "A word such as shadow, texture or fps": "كلمة بالإنجليزي مثل shadow أو texture أو fps",
+ "Found: {} of {}": "النتائج: {} من {}",
+ "This flag exists, but its type is not known yet. Press Get the latest list below.": "هذا الفلاق موجود، بس نوعه غير معروف للحين. اضغط «جلب أحدث قائمة» بالأسفل.",
+ "Works in Sober.": "يشتغل في Sober.",
+ "Real, but not on Roblox's allowlist: Sober ignores it.": "حقيقي، بس مو في قائمة روبلوكس المسموحة، فـ Sober يتجاهله.",
+ "Roblox uses now: {}": "قيمته في روبلوكس الحين: {}",
+ "Paste": "لصق",
+ "Share code": "كود مشاركة",
+ "One line to send to a friend. They press Paste.": "سطر واحد ترسله لصاحبك، ويضغط لصق.",
+ "the clipboard": "الحافظة",
+ "From {}: new {}, changed {}, names repaired {}.": "من {}: جديد {}، متغيّر {}، أسماء متصلحة {}.",
+ "Earlier sets": "مجموعاتك السابقة",
+ "What Roblox used before each change.": "اللي كان روبلوكس يستخدمه قبل كل تغيير.",
+ "No flags were found in this text.": "ما لقيت فلاقات في هذا النص."
 }

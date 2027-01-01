@@ -181,10 +181,10 @@ def test_flag_import_and_presets(make, home):
     f = home / "in.json"
     f.write_text('{"FFlagDebugSkyGray": "True"}')
     p.import_file(str(f))
-    assert p.draft == {"FFlagDebugSkyGray": "True"} and p.rows["FFlagDebugSkyGray"].on.isChecked()
+    assert p.draft == {"FFlagDebugSkyGray": True} and p.rows["FFlagDebugSkyGray"].on.isChecked()
     f.write_text("[1]")
     p.import_file(str(f))
-    assert p.draft == {"FFlagDebugSkyGray": "True"}
+    assert p.draft == {"FFlagDebugSkyGray": True}
     p.save_as.setText("Mine")
     p.save_preset()
     assert any(x["name"] == "Mine" for x in ff.presets())
@@ -342,3 +342,37 @@ def test_no_page_is_wider_than_the_window(app, home):
                 wide += [(lang_, key, tab, a.widget().width() - a.viewport().width()) for a in w.findChildren(QScrollArea) if a.isVisible() and a.widget() and a.widget().width() > a.viewport().width()]
         w.close()
         assert not wide
+
+
+def test_every_flag_can_be_found_pasted_and_shared(make, home):
+    from PySide6.QtWidgets import QApplication
+    from kaliglass.core import library
+    w = make(sober=True)
+    p = w.open("flags")
+    p.set_draft({})
+    p.new.setText("DebugDisplayFPS")
+    assert p.names.stringList()[0] == "FFlagDebugDisplayFPS"
+    p.all.setCurrentIndex(p.names.index(0))
+    assert p.told.kind == "warn"
+    p.add_flag()
+    assert p.draft == {"FFlagDebugDisplayFPS": True}
+    QApplication.clipboard().setText(library.share({"DFFlagDebugSkyGray": "True"}))
+    p.paste()
+    assert p.draft == {"FFlagDebugDisplayFPS": True, "FFlagDebugSkyGray": True}
+    row_ = p.rows["FFlagDebugDisplayFPS"]                        # off keeps the flag and its value, the bin takes it away
+    row_.changed(False)
+    row_.include(False)
+    assert "FFlagDebugDisplayFPS" not in p.draft and "FFlagDebugDisplayFPS" in p.rows and p.ctx.settings["flags_off"] == {"FFlagDebugDisplayFPS": False}
+    p.rows["FFlagDebugDisplayFPS"].on.click()
+    assert p.draft["FFlagDebugDisplayFPS"] is False and not p.ctx.settings["flags_off"]
+    p.forget("FFlagDebugDisplayFPS")
+    p.new.setText("taskschedulertargetfps")                      # typed by hand, without its beginning
+    p.add_flag()
+    assert p.draft["DFIntTaskSchedulerTargetFps"] == 0 and "DFIntTaskSchedulerTargetFps" in p.rows
+    p.forget("DFIntTaskSchedulerTargetFps")
+    assert "DFIntTaskSchedulerTargetFps" not in p.rows and "FFlagDebugDisplayFPS" not in p.draft
+    assert p.apply()
+    p.set_draft({"FIntDebugForceMSAASamples": 4})
+    assert p.apply() and library.earlier()[0]["flags"] == {"FFlagDebugSkyGray": True}
+    p.open_tab("presets")
+    assert not p.past.isHidden()

@@ -9,7 +9,7 @@ import psutil
 import pytest
 import strings
 
-from kaliglass.core import backup, desktop, effects, fastflags as ff, perf, settings, themegen, themes, wallpaper
+from kaliglass.core import backup, desktop, effects, fastflags as ff, library, perf, settings, themegen, themes, wallpaper
 from kaliglass.core.util import ASSETS, write_atomic
 
 SOBER = '''// !!! STOP !!!
@@ -183,7 +183,7 @@ def test_catalog_and_presets_are_clean(home):
     names = [f["name"] for f in ff.catalog()["flags"]]
     assert len(names) == len(set(names)) == 23 and all(ff.FLAG_NAME.fullmatch(n) for n in names)
     ps = ff.presets()
-    assert len(ps) == 11 and not any(ff.GONE & p["flags"].keys() for p in ps) and not ff.GONE & set(names)
+    assert len(ps) == 11 and not any(library.state(n) == "none" for n in [*names, *(k for p in ps for k in p["flags"])])
     for p in ps:
         assert bool(ff.check(p["flags"])) == p["note"].startswith("For Mocktail only"), p["name"]
 
@@ -204,9 +204,9 @@ def test_file_target_keeps_a_copy(home):
     f = home / "ClientAppSettings.json"
     f.write_text('{"FFlagDebugSkyGray": "True"}')
     t = ff.FileTarget(str(f))
-    assert t.read() == {"FFlagDebugSkyGray": "True"}
+    assert t.read() == {"FFlagDebugSkyGray": True}
     t.write({"FFlagDebugSkyGray": False})
-    assert json.loads(f.read_text()) == {"FFlagDebugSkyGray": False}
+    assert json.loads(f.read_text()) == {"FFlagDebugSkyGray": "False"}
     assert (home / "ClientAppSettings.json.bak").read_text() == '{"FFlagDebugSkyGray": "True"}'
 
 
@@ -611,3 +611,48 @@ def test_bad_updates_change_nothing(home, github):
     with pytest.raises(ValueError):
         update.auto()
     assert update.installed() is None and not list((home / ".local/share/kali-glass").glob("app-*"))
+
+
+# ---------------------------------------------------------------- the flag library
+def test_library_finds_and_judges_names(home):
+    found, n = library.search("shadow bias")
+    assert found and n >= len(found) and all("shadow" in f.lower() and "bias" in f.lower() for f in found)
+    assert len(library.index()[0]) > 15_000 and library.search("")[1] == len(library.index()[0])
+    assert [library.state(x) for x in ("FFlagDebugSkyGray", "FFlagDebugDisplayFPS", "FFlagDisablePostFx", "FFlagNobodyEverMadeThis")] == ["works", "other", "none", "none"]
+
+
+def test_library_repairs_names_and_values(home):
+    fixed, moved = library.mend({"DFFlagDebugSkyGray": "True", "TaskSchedulerTargetFps": "240", "fflagdebugdisplayfps": "false", "FFlagMine": "x", "DFIntDebugFRMQualityLevelOverride": "1"})
+    assert fixed == {"FFlagDebugSkyGray": True, "DFIntTaskSchedulerTargetFps": 240, "FFlagDebugDisplayFPS": False, "FFlagMine": "x", "DFIntDebugFRMQualityLevelOverride": 1} and len(moved) == 3
+    assert library.mend({"DFFlagDebugSkyGray": False, "FFlagDebugSkyGray": True})[0] == {"FFlagDebugSkyGray": True}
+
+
+def test_library_reads_what_people_paste(home):
+    want = {"FFlagDebugSkyGray": "True", "FIntDebugForceMSAASamples": "4"}
+    rows = [{"name": k, "value": v, "type": "x"} for k, v in want.items()] + [{"name": "FFlagOff", "value": "1", "enabled": False}]
+    assert library.read_text(json.dumps(want)) == library.read_text(json.dumps(rows)) == library.read_text(json.dumps({"name": "n", "flags": rows})) == library.read_text(library.share(want)) == want
+    assert library.read_text("my flags\nFFlagDebugSkyGray = True\n\"FIntDebugForceMSAASamples\": \"4\",\nhello: world") == want
+    for bad in ("", "hello there", "{}", "[1, 2]", "aGVsbG8="):
+        with pytest.raises(ValueError):
+            library.read_text(bad)
+    import base64, zlib
+    with pytest.raises(ValueError):                                       # a small code that unpacks to very much
+        library.read_text(base64.b64encode(zlib.compress(b"[" + b" " * 50_000_000)).decode())
+
+
+def test_library_keeps_earlier_sets(home):
+    for n in range(library.KEEP + 5):
+        library.remember({"FIntA1": n})
+    library.remember({"FIntA1": 10})
+    library.remember({})
+    assert [r["flags"]["FIntA1"] for r in library.earlier()][:2] == [10, 34] and len(library.earlier()) == library.KEEP
+    library._past().write_text("{broken")
+    assert library.earlier() == []
+
+
+def test_text_values_reach_sober_as_real_ones(home):
+    f = ff.SoberTarget().path
+    f.parent.mkdir(parents=True)
+    f.write_text("{}")
+    ff.SoberTarget().write({"FFlagDebugSkyGray": "True", "FIntDebugForceMSAASamples": "4"})
+    assert ff.SoberTarget().read() == {"FFlagDebugSkyGray": True, "FIntDebugForceMSAASamples": 4}

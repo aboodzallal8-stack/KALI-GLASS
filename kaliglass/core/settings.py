@@ -15,6 +15,7 @@ DEFAULTS = {
     "flag_target": "sober",
     "flag_custom_path": "",
     "flag_draft": None,
+    "flags_off": {},           # switched off but not forgotten, with their values
     "wallpapers": [],
     "picom": {},
     "glass_all": False,        # every program see-through

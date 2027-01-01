@@ -4,14 +4,15 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QRect, QRectF, QRegularExpression, QSize, QStringListModel, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QFontDatabase, QIcon, QPainter, QDesktopServices, QPainterPath, QPixmap, QSyntaxHighlighter, QTextCharFormat, QTextFormat
-from PySide6.QtWidgets import (QAbstractItemView, QCompleter, QFileDialog, QGridLayout, QHeaderView, QLabel, QLineEdit, QPlainTextEdit,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QGridLayout, QHeaderView, QLabel, QLineEdit, QListView, QPlainTextEdit,
                                QTableWidget, QTableWidgetItem, QTextEdit, QWidget)
 
-from ...core import backup, checkup, fastflags as ff, looks, net, regions, roblox, servers, shellctl, sky
+from ...core import backup, checkup, fastflags as ff, library, looks, net, regions, roblox, servers, shellctl, sky
 from ...core.util import slug, write_json
 from ..glass import (line, Combo, D, Glass, Page, SliderRow, Spin, State, Swatch, Tabs, Toggle, alpha, button, column, confirm, empty, label, later, row)
 from .. import scene
@@ -169,7 +170,7 @@ class FlagRow(QWidget):
         if info and not info["linux"]:
             words.append(State("info", t("No effect when Roblox runs in Sober")))
         if name not in page.allowed:
-            words.append(State("warn", t("Roblox took this flag out. It does nothing in any launcher.") if name in ff.GONE else t("Not on Roblox's allowlist: Sober ignores it. Mocktail hands it to Roblox, and Masterstrap adds flags in its own way.") + (" " + t(ff.instead(name)) if ff.instead(name) else ""), wrap=True))
+            words.append(State("warn", t("Not found in Roblox of December 2026. It most likely does nothing, in any launcher.") if library.state(name, page.allowed) == "none" else t("Not on Roblox's allowlist: Sober ignores it. Mocktail hands it to Roblox, and Masterstrap adds flags in its own way.") + (" " + t(ff.instead(name)) if ff.instead(name) else ""), wrap=True))
         for w in words:
             if isinstance(w, State):
                 w.w.setProperty("role", "sub")
@@ -188,7 +189,8 @@ class FlagRow(QWidget):
             self.v.editingFinished.connect(lambda: self.changed(self.typed()))
         if not isinstance(self.v, SliderRow):
             self.v.setAccessibleName(t("Value of {}", title or name))
-        h = row(column(*words), self.v, self.on, gap=14)
+        gone = None if info else button("", lambda: page.forget(name), "trash", "icon", t("Delete {}", name))
+        h = row(column(*words), self.v, *([gone] if gone else []), self.on, gap=14)
         h.setStretch(0, 1)
         h.setContentsMargins(0, 6, 0, 6)
         self.setLayout(h)
@@ -205,7 +207,7 @@ class FlagRow(QWidget):
         has = self.name in draft
         self.on.setChecked(has)
         self.v.setEnabled(has)
-        v = draft.get(self.name, self.info.get("start"))
+        v = draft.get(self.name, self.page.ctx.settings["flags_off"].get(self.name, self.info.get("start")))
         if self.kind == "bool":
             self.v.pick(v if isinstance(v, bool) else str(v).lower() == "true")
         elif isinstance(self.v, SliderRow):
@@ -216,11 +218,13 @@ class FlagRow(QWidget):
             self.v.setText("" if v is None else str(v))
 
     def include(self, on):
-        d = dict(self.page.draft)
+        d, off = dict(self.page.draft), dict(self.page.ctx.settings["flags_off"])
         if on:
             d[self.name] = self.value()
-        else:
-            d.pop(self.name, None)
+            off.pop(self.name, None)
+        elif self.name in d:
+            off[self.name] = d.pop(self.name)
+        self.page.ctx.settings.put("flags_off", off)
         self.page.set_draft(d)
 
     def changed(self, v):
@@ -344,8 +348,11 @@ class FlagsPage(Page):
             if self.target.id == "sober":
                 backup.create(self.ctx.backend, "Before applying Roblox flags", auto=True, keep=self.ctx.settings["auto_backups"])
             fn()
+        before = self.saved
         ok = self.ctx.attempt(go, good)
         self.read_target()
+        if ok and before != self.saved:
+            library.remember(before)
         if ok and self.target.id != "file":
             self.ctx.settings.put("flags_on", self.saved)          # written again at every start
         self.sync()
@@ -910,7 +917,7 @@ class FlagsPage(Page):
         self.only_b.setVisible(bool(dead))
         if not self.draft:
             return self.check.put("info", t("This set is empty."))
-        words = [t("Working: {}", len(d["works"]))] + [t(s, len(d[k])) for k, s in (("ignored", "Only through Mocktail or Masterstrap: {}"), ("elsewhere", "Not for Linux: {}"), ("unreal", "No longer in Roblox: {}")) if d[k]]
+        words = [t("Working: {}", len(d["works"]))] + [t(s, len(d[k])) for k, s in (("ignored", "Only through Mocktail or Masterstrap: {}"), ("elsewhere", "Not for Linux: {}"), ("unreal", "Not in Roblox: {}")) if d[k]]
         self.check.put("warn" if dead else "yes", ".  ".join(words) + "")
 
     def keep_working(self):
@@ -1063,18 +1070,24 @@ class FlagsPage(Page):
         self.cat_now = ""
         self.list = Glass(gap=2)
         self.new = QLineEdit()
-        self.new.setPlaceholderText("FFlagExample")
+        self.new.setPlaceholderText(t("A word such as shadow, texture or fps"))
         self.new.setAccessibleName(t("Name of the flag to add"))
+        self.new.setClearButtonEnabled(True)
         self.new.returnPressed.connect(self.add_flag)
-        self.names = QStringListModel(list(ff.every_flag()), self)
-        comp = QCompleter(self.names, self)
-        comp.setCaseSensitivity(Qt.CaseInsensitive)
-        comp.setFilterMode(Qt.MatchContains)
-        self.new.setCompleter(comp)
-        self.many = label("", "sub")
+        self.new.textChanged.connect(lambda *_: self.fill_names())
+        self.names, self.all = QStringListModel(self), QListView()
+        self.all.setModel(self.names)
+        self.all.setUniformItemSizes(True)
+        self.all.setLayoutDirection(Qt.LeftToRight)
+        self.all.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.all.setMinimumHeight(230)
+        self.all.setAccessibleName(t("Every flag of Roblox"))
+        self.all.selectionModel().currentChanged.connect(lambda *_: self.tell_name())
+        self.all.doubleClicked.connect(lambda *_: self.add_flag())
+        self.many, self.told = label("", "sub"), State("info", "", wrap=True)
         self.live = label("", "sub")
         col = column(self.find, self.cat, self.list,
-                     Glass(gap=8).add(label(t("Add a flag by name"), "name"), row(self.new, button(t("Add"), self.add_flag, "plus")), self.many),
+                     Glass(gap=8).add(label(t("Every flag of Roblox"), "name"), self.many, row(self.new, button(t("Add"), self.add_flag, "plus")), self.all, self.told),
                      Glass(gap=8).add(row(column(label(t("Roblox's allowlist"), "name"), self.live), button(t("Get the latest list"), self.refresh_live, "refresh"))), gap=12)
         col.addStretch(1)
         col.setContentsMargins(0, 0, 0, 0)
@@ -1083,13 +1096,11 @@ class FlagsPage(Page):
 
     def fill_browse(self):
         self.live.setText(t("Since September 2025 Roblox reads only the flags on its own list. Showing the list from {}.", self.allowed_date or ff.catalog()["checked"]))
-        n = self.names.rowCount()
-        self.many.setText(t("Search in all {} flags of Roblox. Sober obeys only those on the allowlist; any other is marked here.", f"{n:,}") if n else
-                          t("Press the button below once to search in every flag Roblox has, about 27,000."))
+        self.fill_names()
         empty(self.list.box)
         known = {f["name"]: f for f in ff.catalog()["flags"]}
         self.rows = {}
-        extra = sorted((set(self.draft) | (self.allowed if self.allowed_date else set())) - set(known))
+        extra = sorted((set(self.draft) | set(self.ctx.settings["flags_off"]) | (self.allowed if self.allowed_date else set())) - set(known))
         for n in [k for k in self.draft if k in extra] + [k for k in extra if k not in self.draft] + list(known):
             self.rows[n] = r = FlagRow(self, n, known.get(n))
             self.list.add(r)
@@ -1108,8 +1119,37 @@ class FlagsPage(Page):
             hits += ok
         self.nothing.setVisible(not hits)
 
+    def fill_names(self):
+        found, n = library.search(self.new.text())
+        self.names.setStringList(found)
+        self.many.setText(t("Found: {} of {}", f"{n:,}", f"{len(library.index()[0]):,}"))
+        self.told.hide()
+
+    def picked(self):
+        """The marked name, or the one typed, put right."""
+        at = self.all.currentIndex()
+        return at.data() if at.isValid() else library.right_name(self.new.text())
+
+    def tell_name(self):
+        n = self.picked()
+        self.told.show()
+        if n[:1] == "?":
+            return self.told.put("info", t("This flag exists, but its type is not known yet. Press Get the latest list below."))
+        now = ff.every_flag().get(n)
+        self.told.put(*{"works": ("yes", t("Works in Sober.")), "other": ("warn", t("Real, but not on Roblox's allowlist: Sober ignores it."))}.get(
+            library.state(n, self.allowed), ("no", t("Not found in Roblox of December 2026. It most likely does nothing, in any launcher."))))
+        if now:
+            self.told.put(self.told.kind, self.told.w.text() + "\n" + t("Roblox uses now: {}", now))
+
+    def forget(self, name):
+        self.ctx.settings.put("flags_off", {k: v for k, v in self.ctx.settings["flags_off"].items() if k != name})
+        self.set_draft({k: v for k, v in self.draft.items() if k != name})
+        self.fill_browse()
+
     def add_flag(self):
-        n = self.new.text().strip()
+        n = self.picked()
+        if n[:1] == "?":
+            return self.tell_name()
         if not ff.FLAG_NAME.fullmatch(n):
             return self.ctx.toast(t("Flag names start with FFlag, FInt, FString, DFFlag, DFInt or DFString"), "warn")
         start = natural_start(n)
@@ -1123,7 +1163,6 @@ class FlagsPage(Page):
             if err:
                 return self.ctx.toast(t("Could not get the list: {}", t(str(err))), "no")
             self.allowed, self.allowed_date = ff.allowlist()
-            self.names.setStringList(list(ff.every_flag()))
             self.fill_browse()
             self.sync()
             self.ctx.toast(t("Flags Roblox allows right now: {}", len(found)))
@@ -1137,7 +1176,9 @@ class FlagsPage(Page):
         self._late = QTimer(self, singleShot=True, interval=300, timeout=self.typed)
         self.ed.textChanged.connect(self._late.start)
         card.add(row(button(t("Tidy up"), self.tidy, "check"), button(t("Import"), self.imp, "import"), button(t("Export"), self.export, "export"),
-                     button(t("Copy"), lambda: self.ctx.copy(self.ed.toPlainText()), "copy"), None, button(t("Remove all"), self.clear, "trash")), self.ed, self.verdict)
+                     button(t("Paste"), self.paste, "plus"), button(t("Copy"), lambda: self.ctx.copy(self.ed.toPlainText()), "copy"),
+                     button(t("Share code"), lambda: self.ctx.copy(library.share(self.draft)), "export", tip=t("One line to send to a friend. They press Paste.")), None),
+                 row(None, button(t("Remove all"), self.clear, "trash")), self.ed, self.verdict)
         return card
 
     def typed(self):
@@ -1167,7 +1208,7 @@ class FlagsPage(Page):
         self._late.stop()
         self.typed()
         if self.valid:
-            self.sync()
+            self.set_draft(library.mend(self.draft)[0])
 
     def clear(self):
         if self.draft and confirm(self, t("Remove all flags from this set?"), t("Roblox keeps its current flags until you press Apply."), t("Remove all"), True):
@@ -1182,9 +1223,21 @@ class FlagsPage(Page):
         def go():
             if Path(f).stat().st_size > ff.MAX_FILE:
                 raise ValueError("The file is too large")
-            p = ff.parse_preset(ff.parse(Path(f).read_text("utf-8")), Path(f).stem)
-            self.set_draft({**self.draft, **p["flags"]})
-        self.ctx.attempt(go, t("Flags added from {}", Path(f).name))
+            if Path(f).stat().st_size > ff.MAX_FILE:
+                raise ValueError(t("The file is too large"))
+            self.take(library.read_text(Path(f).read_text("utf-8-sig")), Path(f).name)
+        self.ctx.attempt(go)
+
+    def paste(self):
+        self.ctx.attempt(lambda: self.take(library.read_text(QApplication.clipboard().text()), t("the clipboard")))
+
+    def take(self, flags, source):
+        """Add flags from elsewhere to this set, with their names and values put right."""
+        flags, moved = library.mend(flags)
+        new = sum(k not in self.draft for k in flags)
+        changed = sum(k in self.draft and self.draft[k] != v for k, v in flags.items())
+        self.set_draft({**self.draft, **flags})
+        self.ctx.toast(t("From {}: new {}, changed {}, names repaired {}.", source, new, changed, len(moved)))
 
     def export(self):
         f, _ = QFileDialog.getSaveFileName(self, t("Export flags"), "ClientAppSettings.json", "JSON (*.json)")
@@ -1200,11 +1253,22 @@ class FlagsPage(Page):
         self.save_as.setAccessibleName(t("Name for the current set"))
         self.save_as.returnPressed.connect(self.save_preset)
         self.pbox = column(gap=12)
-        col = column(row(self.save_as, button(t("Save as preset"), self.save_preset, "plus")), self.pbox, gap=12)
+        self.past = Glass(gap=8)
+        col = column(row(self.save_as, button(t("Save as preset"), self.save_preset, "plus")), self.pbox, self.past, gap=12)
         col.addStretch(1)
         col.setContentsMargins(0, 0, 0, 0)
         w.setLayout(col)
         return w
+
+    def fill_past(self):
+        empty(self.past.box)
+        rows = library.earlier()[:8]
+        self.past.setVisible(bool(rows))
+        self.past.add(label(t("Earlier sets"), "head"), label(t("What Roblox used before each change."), "sub"))
+        for r in rows:
+            when = time.strftime("%d/%m  %H:%M", time.localtime(r["time"]))
+            names = ", ".join(library.bare(n) for n in list(r["flags"])[:3])
+            self.past.add(line(when + "   " + t("Flags: {}", len(r["flags"])), button(t("Use this set"), lambda f=r["flags"], n=when: self.use({"flags": f}, n)), "\u200e" + names))
 
     def fill_presets(self):
         empty(self.pbox)
@@ -1221,7 +1285,9 @@ class FlagsPage(Page):
         self.with_.fill([("", t("What Roblox uses now"))] + [(p["id"], p["name_ar"] if lang() == "ar" and p["name_ar"] else p["name"]) for p in ff.presets()], "")
 
     def use(self, p, name, merge=False):
-        self.set_draft({**(self.draft if merge else {}), **p["flags"]})
+        if merge:
+            return self.take(p["flags"], name)
+        self.set_draft(dict(p["flags"]))
         self.ctx.toast(t("{} is loaded. Press Apply to send it to Roblox.", name))
 
     def save_preset(self):
@@ -1284,6 +1350,8 @@ class FlagsPage(Page):
         self.expert.setVisible(expert)
         self.tabs.pick("browse" if expert else k)
         self.more.pick(k)
+        if k == "presets":
+            self.fill_past()
         if k == "servers":
             self.show_auto()
             self.ask_map()

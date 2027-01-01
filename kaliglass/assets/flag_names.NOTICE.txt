@@ -1,0 +1,9 @@
+flag_names.txt.gz holds names of Roblox FastFlags and nothing else: no addresses, no values, no code.
+
+Collected from
+- data/FFlags.hpp of https://github.com/4anti/Roblox-Fastflag-Manager (dump of 2026-12-01 by theo, https://offsets.imtheo.lol)
+  PolyForm Noncommercial License 1.0.0, https://polyformproject.org/licenses/noncommercial/1.0.0
+  Required Notice: Copyright (c) 2026 4nti
+- core/data/flags.txt of Chaser, MIT License, Copyright (c) 2026 Chaser contributors
+
+Plain line: in Roblox of 2026-12-01.  "?": the same, its type is not known.  "-": only Roblox Studio has it.
