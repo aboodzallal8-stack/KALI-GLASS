@@ -129,7 +129,7 @@ def startup_apps(desktop):
         for f in sorted(folder.glob("*.desktop")) if folder.is_dir() else ():
             e = _entry(f)
             only, nots = e.get("OnlyShowIn", ""), e.get("NotShowIn", "")
-            names = {"xfce": "XFCE", "gnome": "GNOME", "kde": "KDE"}.get(desktop, "")
+            names = {"xfce": "XFCE", "gnome": "GNOME", "kde": "KDE", "cinnamon": "X-Cinnamon"}.get(desktop, "")
             if not e.get("Exec") and f.name not in out or only and names not in only.split(";") or names and names in nots.split(";"):
                 continue
             off = e.get("Hidden", "").lower() == "true" or e.get("X-GNOME-Autostart-enabled", "").lower() == "false"

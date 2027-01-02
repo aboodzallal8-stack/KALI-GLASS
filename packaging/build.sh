@@ -42,7 +42,7 @@ Recommends: picom, python3-pyside6.qtopengl, python3-pyside6.qtopenglwidgets, li
 Description: Liquid Glass desktop customization suite
  Glass panel and dock, themes, wallpapers, window and screen settings, blur,
  live readings, a cleaner, backups and a Roblox FastFlag editor in one app.
- Works with XFCE, GNOME and KDE Plasma.
+ Works with XFCE, Cinnamon, GNOME and KDE Plasma.
 EOF
 dpkg-deb --root-owner-group --build "$d" dist/KALI_GLASS.deb >/dev/null
 

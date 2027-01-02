@@ -43,7 +43,7 @@ def problem(backend):
     """Why picom cannot be used here, or an empty string."""
     if session_type() != "x11":
         return T("picom works only on X11 sessions.")
-    if backend.id in ("gnome", "kde"):
+    if backend.id in ("gnome", "kde", "cinnamon"):
         return T("This desktop has its own compositor, so picom cannot run here.")
     if not shutil.which("picom"):
         return T("picom is not installed.")

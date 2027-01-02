@@ -9,6 +9,6 @@ Exec=kali-glass
 Icon=kali-glass
 Terminal=false
 Categories=Settings;DesktopSettings;Qt;
-Keywords=theme;wallpaper;xfce;glass;blur;roblox;fastflag;
+Keywords=theme;wallpaper;xfce;cinnamon;glass;blur;roblox;fastflag;
 StartupWMClass=kali-glass
 StartupNotify=true

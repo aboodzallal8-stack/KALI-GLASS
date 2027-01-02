@@ -1,4 +1,4 @@
-"""One interface over XFCE, GNOME and KDE Plasma. Each backend lists only settings its desktop really has."""
+"""One interface over XFCE, Cinnamon, GNOME and KDE Plasma. Each backend lists only settings its desktop really has."""
 import ast
 import ctypes
 import os
@@ -61,6 +61,10 @@ def gtk_themes():
 
 def xfwm_themes():
     return _scan("themes", lambda d: (d / "xfwm4" / "themerc").exists())
+
+
+def cinnamon_themes():
+    return [("cinnamon", "cinnamon")] + _scan("themes", lambda d: (d / "cinnamon" / "cinnamon.css").exists())
 
 
 def icon_themes():
@@ -147,7 +151,7 @@ class Backend:
         return [Feature(n, "no", why) for n in (T("Theme"), T("Window frames"), T("Wallpaper"), T("Panel"), T("Background blur"))]
 
     def why_not(self):
-        return T("No supported desktop session was found. KALI GLASS can change XFCE, GNOME and KDE Plasma.")
+        return T("No supported desktop session was found. KALI GLASS can change XFCE, Cinnamon, GNOME and KDE Plasma.")
 
     @property
     def usable(self):
@@ -491,7 +495,7 @@ class Gnome(Backend):
     def restore_wallpaper(self, state):
         bad = []
         for k in ("picture-uri", "picture-uri-dark", "picture-options"):
-            if isinstance(state.get(k), str):
+            if isinstance(state.get(k), str) and k in self._schema(self.BG):          # Cinnamon has no picture for dark mode
                 ok, why = self._gset(self.BG, k, state[k])
                 if not ok:
                     bad.append(f"{k}: {why}")
@@ -511,6 +515,74 @@ class Gnome(Backend):
                 Feature(T("Wallpaper"), "yes"),
                 Feature(T("Panel"), "partly", T("Only the clock and battery can be changed without an extension.")),
                 Feature(T("Background blur"), "yes" if blur else "no", T("Provided by the Blur my Shell extension.") if blur else T("GNOME has no blur setting. The Blur my Shell extension adds it."))]
+
+
+# ---------------------------------------------------------------- Cinnamon
+class Cinnamon(Gnome):
+    """Linux Mint's desktop. It stores settings the way GNOME does, under its own names."""
+    id, name = "cinnamon", "Cinnamon"
+    parts = ("widgets", "panel")
+    BG = "org.cinnamon.desktop.background"
+    I, SHELL, PORTAL = "org.cinnamon.desktop.interface ", "org.cinnamon.theme name", "org.x.apps.portal color-scheme"
+
+    def __init__(self):
+        Backend.__init__(self)
+        self._cache = {}
+        i, w, m, c, n = self.I, "org.cinnamon.desktop.wm.preferences ", "org.cinnamon.muffin ", "org.cinnamon ", "org.nemo.desktop "
+        D, W, E, S = "desktop", "windows", "effects", Setting
+        look, icons, frames, focus, move, spaces = T("Look"), T("Desktop icons"), T("Title bars"), T("Focus"), T("Moving and snapping"), T("Workspaces")
+        every = [
+            S(i + "gtk-theme", D, look, T("Application theme"), "choice", "Adwaita", choices=gtk_themes),
+            S(self.SHELL, D, look, T("Panel and menu theme"), "choice", "cinnamon", choices=cinnamon_themes),
+            S(self.PORTAL, D, look, T("Light or dark"), "choice", "default", help=T("For newer apps, which do not take a full theme."),
+              choices=(("default", T("Automatic")), ("prefer-light", T("Light")), ("prefer-dark", T("Dark")))),
+            S(i + "icon-theme", D, look, T("Icons"), "choice", "gnome", choices=icon_themes),
+            S(i + "cursor-theme", D, look, T("Mouse pointer"), "choice", "Adwaita", choices=cursor_themes),
+            S(i + "cursor-size", D, look, T("Pointer size"), "int", 24, 16, 96, unit="px"),
+            S(i + "font-name", D, look, T("Interface font"), "font", "Sans 9"),
+            S(n + "show-desktop-icons", D, icons, T("Files and launchers"), "bool", True),
+            S(w + "button-layout", W, frames, T("Buttons"), "choice", "menu:minimize,maximize,close", choices=self._layouts),
+            S(w + "titlebar-font", W, frames, T("Title font"), "font", "Sans Bold 10"),
+            S(w + "action-double-click-titlebar", W, frames, T("Double-click on the title bar"), "choice", "toggle-maximize",
+              choices=(("toggle-maximize", T("Maximize")), ("toggle-shade", T("Roll up")), ("minimize", T("Minimize")), ("none", T("Nothing")))),
+            S(w + "focus-mode", W, focus, T("Focus windows by"), "choice", "click", choices=(("click", T("Clicking")), ("sloppy", T("Moving the mouse over them")), ("mouse", T("Mouse only, even on the desktop")))),
+            S(w + "raise-on-click", W, focus, T("Raise a window when clicked"), "bool", True),
+            S(m + "edge-tiling", W, move, T("Tile when dragged to a screen edge"), "bool", True),
+            S(m + "placement-mode", W, move, T("Open new windows"), "choice", "automatic",
+              choices=(("automatic", T("Automatic")), ("center", T("In the center")), ("pointer", T("Under the mouse")), ("manual", T("Where I click")))),
+            S(w + "num-workspaces", W, spaces, T("Number of workspaces"), "int", 4, 1, 12),
+            S(m + "workspace-cycle", W, spaces, T("Go around from the last workspace to the first"), "bool", False),
+            S(c + "desktop-effects", E, T("Motion"), T("Animations"), "bool", True),
+            S(c + "desktop-effects-on-menus", E, T("Motion"), T("Animate menus"), "bool", True),
+            S(c + "desktop-effects-workspace", E, T("Motion"), T("Slide between workspaces"), "bool", True),
+            S(c + "startup-animation", E, T("Motion"), T("Animation at login"), "bool", True),
+        ]
+        self.settings = [s for s in every if s.key.split(" ")[1] in self._schema(s.key.split(" ")[0])]
+
+    def _layouts(self):
+        base = [("menu:minimize,maximize,close", T("Right, with menu")), (":minimize,maximize,close", T("Right")), ("close,minimize,maximize:", T("Left"))]
+        cur = self.get("org.cinnamon.desktop.wm.preferences button-layout")
+        return base if cur is None or cur in dict(base) else base + [(cur, cur)]
+
+    def apply_theme(self, theme, parts):
+        name, todo, bad = themegen.write_desktop_theme(theme), [], []
+        if "widgets" in parts:
+            todo += [(self.I + "gtk-theme", "Adwaita", name), (self.PORTAL, None, "prefer-dark" if theme.dark else "prefer-light")]
+        if "panel" in parts:
+            todo += [(self.SHELL, "cinnamon", name)]
+        for key, other, value in todo:
+            if self.find(key):
+                if other and self.get(key) == value:          # same name, new colours: make the desktop reload it
+                    self.set(key, other)
+                ok, why = self.set(key, value)
+                if not ok:
+                    bad.append(f"{key.split(' ')[1]}: {why}")
+        return bad
+
+    def features(self):
+        return [Feature(T("Theme"), "yes"), Feature(T("Window frames"), "yes", T("Cinnamon draws them from the application theme.")),
+                Feature(T("Wallpaper"), "yes"), Feature(T("Panel"), "yes", T("The panel and its menus take the theme's colors.")),
+                Feature(T("Background blur"), "no", T("Cinnamon has no blur setting."))]
 
 
 # ---------------------------------------------------------------- KDE Plasma
@@ -657,7 +729,7 @@ def compositor_running():
 
 def detect():
     cur = f"{os.environ.get('XDG_CURRENT_DESKTOP', '')}:{os.environ.get('DESKTOP_SESSION', '')}".lower()
-    for word, cls, tool in (("xfce", Xfce, ("xfconf-query",)), ("kde", Kde, ("kwriteconfig6", "kwriteconfig5")),
+    for word, cls, tool in (("xfce", Xfce, ("xfconf-query",)), ("cinnamon", Cinnamon, ("gsettings",)), ("kde", Kde, ("kwriteconfig6", "kwriteconfig5")),
                             ("plasma", Kde, ("kwriteconfig6", "kwriteconfig5")), ("gnome", Gnome, ("gsettings",))):
         if word in cur and any(map(shutil.which, tool)):
             log.info("desktop: %s on %s", cls.name, session_type())

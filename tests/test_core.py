@@ -379,6 +379,28 @@ def test_gnome_values(monkeypatch):
     assert not be.find(i + "accent-color")       # absent in this schema, so not offered
 
 
+def test_cinnamon(home, monkeypatch):
+    store = {"org.cinnamon.desktop.interface": {"gtk-theme": "'Mint-Y'", "cursor-size": "24"}, "org.cinnamon.theme": {"name": "'Mint-Y'"}, "org.x.apps.portal": {"color-scheme": "'default'"},
+             "org.cinnamon.desktop.background": {"picture-uri": "'file:///a.png'", "picture-options": "'zoom'"}}
+
+    def ans(c):
+        if c[1] == "set":
+            store[c[2]][c[3]] = c[4]
+        return "\n".join(f"{c[2]} {k} {v}" for k, v in store.get(c[2], {}).items()) if c[1] == "list-recursively" else ""
+    recorder(monkeypatch, ans)
+    monkeypatch.setattr(desktop.shutil, "which", lambda n: "/usr/bin/" + n)
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "X-Cinnamon")
+    be = desktop.detect()
+    assert be.id == "cinnamon" and len(be.settings) == 4          # only what this version of Cinnamon has
+    before, wall = be.snapshot(), be.wallpaper_state()
+    assert be.apply_theme(themes.Theme(), be.parts) == []
+    assert be.get(be.I + "gtk-theme") == be.get(be.SHELL) == "KaliGlass-custom"
+    css = (home / ".themes/KaliGlass-custom/cinnamon/cinnamon.css").read_text()
+    assert "@import" in css and css.count("{") == css.count("}") and ("KaliGlass-custom", "KaliGlass-custom") in desktop.cinnamon_themes()
+    assert be.set_wallpaper("/b.png", "fit") == (True, "") and be.wallpaper_state() == {"picture-uri": "file:///b.png", "picture-options": "scaled"}
+    assert be.restore(before) == be.restore_wallpaper(wall) == [] and be.snapshot() == before and be.wallpaper_state() == wall
+
+
 # ---------------------------------------------------------------- Arabic
 def test_every_string_has_arabic():
     ar = json.loads((ASSETS / "ar.json").read_text("utf-8"))

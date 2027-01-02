@@ -317,7 +317,7 @@ class WallpaperPage(Page):
         self.tabs.changed.connect(self.pick_style)
         self.fit = Combo([("zoom", t("Fill the screen")), ("fit", t("Fit inside")), ("stretch", t("Stretch")), ("center", t("Center")), ("tile", t("Tile"))], "zoom")
         self.fit.setAccessibleName(t("Picture position"))
-        self.fit.setEnabled(be.id in ("xfce", "gnome"))
+        self.fit.setEnabled(be.id in ("xfce", "gnome", "cinnamon"))
         self.go = button(t("Set as wallpaper"), self.apply, "wallpaper", "main")
         self.go.setEnabled(be.usable)
         self.size = label("", "sub")

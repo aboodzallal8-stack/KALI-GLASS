@@ -2,15 +2,17 @@
 
 ![The glass shell and the app on XFCE](docs/screenshot.png)
 
-A Liquid Glass customization suite for Kali Linux: themes, wallpapers, window and effect settings, live system readings, backups and a Roblox FastFlag Studio, in one app. English and Arabic.
+A Liquid Glass customization suite for Kali Linux and Linux Mint: themes, wallpapers, window and effect settings, live system readings, backups and a Roblox FastFlag Studio, in one app. English and Arabic.
 
 ## Install
 
-Quickest, once this project is public on GitHub:
+The same command on Kali Linux and on Linux Mint 22 or newer. It sees which system it is on and installs what that one needs:
 
 ```bash
-curl -fLO https://raw.githubusercontent.com/aboodzallal8-stack/KALI-GLASS/main/release/KALI_GLASS.deb && sudo apt install -y ./KALI_GLASS.deb
+curl -fsSL https://raw.githubusercontent.com/aboodzallal8-stack/KALI-GLASS/main/get.sh | bash
 ```
+
+On Linux Mint use this command, not the `.deb`: Mint 22 does not carry the PySide6 packages the `.deb` asks for.
 
 From the ZIP: unpack the ZIP, open a terminal in the folder, then pick **one** way.
 
@@ -21,7 +23,7 @@ chmod +x install.sh run.sh uninstall.sh
 ./install.sh
 ```
 
-**B. As a system package**
+**B. As a system package** (Kali)
 
 ```bash
 sudo apt install ./KALI_GLASS.deb
@@ -65,21 +67,21 @@ Keyboard: `Ctrl+K` searches everything, `Ctrl+1` to `Ctrl+9` open pages, `Ctrl+Q
 
 ## Updates
 
-The app looks at `release/version.json` in this repository when it starts and every six hours. A newer version is downloaded to `~/.local/share/kali-glass`, checked against its SHA-256, started once as a test, and used from the next start. No password is needed. `kali-glass --safe` always opens the installed version. To publish an update: raise `__version__`, run `packaging/build.sh`, commit and push. Push `release/version.json` last, at least five minutes after the other files, because GitHub hands out old copies for that long.
+The app looks at `release/version.json` in this repository when it starts and every hour, on Kali and on Mint alike, so one update reaches both. A newer version is downloaded to `~/.local/share/kali-glass`, checked against its SHA-256, started once as a test, and used from the next start. No password is needed. `kali-glass --safe` always opens the installed version. To publish an update: raise `__version__`, run `packaging/build.sh`, commit and push. Push `release/version.json` last, at least five minutes after the other files, because GitHub hands out old copies for that long.
 
 ## What is supported
 
-| | XFCE | GNOME | KDE Plasma |
-|---|---|---|---|
-| Glass shell | Yes, on X11 | No | No |
-| Screen modes | Yes, on X11 | On X11, until logout | On X11, until logout |
-| App theme | Yes | GTK 3 apps fully; newer apps take light/dark and accent | Color scheme |
-| Window frames | Yes | No, GNOME has no setting for it | Colors only |
-| Panel | Yes | Clock and battery only | Colors only |
-| Wallpaper | Yes | Yes | Yes |
-| Background blur | With picom, on X11 | Only with the Blur my Shell extension | Built in |
+| | XFCE (Kali, Mint Xfce) | Cinnamon (Mint) | GNOME | KDE Plasma |
+|---|---|---|---|---|
+| Glass shell | Yes, on X11 | No | No | No |
+| Screen modes | Yes, on X11 | On X11, until logout | On X11, until logout | On X11, until logout |
+| App theme | Yes | Yes | GTK 3 apps fully; newer apps take light/dark and accent | Color scheme |
+| Window frames | Yes | Yes | No, GNOME has no setting for it | Colors only |
+| Panel | Yes | Yes, with its menus | Clock and battery only | Colors only |
+| Wallpaper | Yes | Yes | Yes | Yes |
+| Background blur | With picom, on X11 | No | Only with the Blur my Shell extension | Built in |
 
-How this was tested: XFCE was tested in a real running session (glass shell and its way back, 240 Hz mode and login, full screen, themes, frames, panel, wallpaper, every setting, picom blur and restore). For GNOME and KDE, every setting was written and read back with their own tools (`gsettings`, `kwriteconfig5`), but not on a live desktop; Plasma's color scheme and wallpaper commands were only checked for the right arguments. Development ran on Ubuntu 24.04. It has not yet been run on Kali itself, on a real graphics card, or with a real Sober installation.
+How this was tested: XFCE was tested in a real running session (glass shell and its way back, 240 Hz mode and login, full screen, themes, frames, panel, wallpaper, every setting, picom blur and restore). Cinnamon 6.0, the one of Mint 22, was run on a virtual screen: every setting, a dark and a light theme with frames, panel, menu and wallpaper, and the way back. Linux Mint's MATE edition is not supported yet: there only the Roblox pages and the tools work. The glass login screen needs LightDM's GTK greeter, which Mint does not use. For GNOME and KDE, every setting was written and read back with their own tools (`gsettings`, `kwriteconfig5`), but not on a live desktop; Plasma's color scheme and wallpaper commands were only checked for the right arguments. Development ran on Ubuntu 24.04. It has not yet been run on Kali or Linux Mint themselves, on a real graphics card, or with a real Sober installation.
 
 ## Roblox
 
@@ -166,7 +168,9 @@ packaging/build.sh                                             # rebuild the .de
 
 ## بالعربية
 
-**التثبيت:** فك ضغط الملف، افتح الطرفية داخل المجلد، ثم نفّذ `./install.sh` (لحسابك فقط وبدون صلاحيات الجذر)، أو `sudo apt install ./KALI_GLASS.deb`. بعدها افتح KALI GLASS من قائمة التطبيقات.
+**التثبيت على Kali وLinux Mint 22 أو أحدث بأمر واحد:** `curl -fsSL https://raw.githubusercontent.com/aboodzallal8-stack/KALI-GLASS/main/get.sh | bash`
+
+**أو يدويًا:** فك ضغط الملف، افتح الطرفية داخل المجلد، ثم نفّذ `./install.sh` (لحسابك فقط وبدون صلاحيات الجذر)، أو على Kali `sudo apt install ./KALI_GLASS.deb`. بعدها افتح KALI GLASS من قائمة التطبيقات.
 
 **اللغة:** يتبع التطبيق لغة النظام، ويمكن تغييرها من الإعدادات.
 

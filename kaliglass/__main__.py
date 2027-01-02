@@ -26,7 +26,7 @@ def play(url):
 
 
 def main():
-    ap = argparse.ArgumentParser(prog="kali-glass", description="Liquid Glass desktop customization for Kali Linux")
+    ap = argparse.ArgumentParser(prog="kali-glass", description="Liquid Glass desktop customization for Kali Linux and Linux Mint")
     ap.add_argument("--version", action="version", version=f"KALI GLASS {__version__}")
     ap.add_argument("--page", help="open on this page, for example: themes, flags, backup")
     ap.add_argument("--check", action="store_true", help="build every page without showing a window, then exit")
@@ -145,7 +145,7 @@ def main():
     later(ctx, catch_up, caught_up)
     if ctx.settings["auto_update"]:
         QTimer.singleShot(1500, lambda: ctx.update_now(quiet=True, now=True))
-        again = QTimer(interval=6 * 3600 * 1000, timeout=lambda: ctx.update_now(quiet=True))
+        again = QTimer(interval=3600 * 1000, timeout=lambda: ctx.update_now(quiet=True))
         again.start()
     log.info("KALI GLASS %s started", __version__)
     signal.signal(signal.SIGINT, lambda *_: app.quit())

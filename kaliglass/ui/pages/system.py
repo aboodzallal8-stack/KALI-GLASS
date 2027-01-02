@@ -515,7 +515,7 @@ class CompatPage(Page):
         st = session_type()
         out.append((t("Desktop"), "yes" if be.usable else "no", f"{t(be.name)}, {st}" + ("" if be.usable else ". " + t(be.why_not())), ""))
         osid = perf.machine()["id"]
-        out.append((t("System"), "yes" if osid == "kali" else "partly", perf.machine()["os"] + ("" if osid == "kali" else ". " + t("Made for Kali Linux. Other Debian systems usually work.")), ""))
+        out.append((t("System"), "yes" if osid in ("kali", "linuxmint") else "partly", perf.machine()["os"] + ("" if osid in ("kali", "linuxmint") else ". " + t("Made for Kali Linux and Linux Mint. Other Debian systems usually work.")), ""))
         out += [(t(f.name), f.state, t(f.why), f.command) for f in be.features()]
         g = perf.Sampler().gpu()
         out.append((t("Graphics readings"), "yes" if g else "no", g["name"] if g else t("Works with NVIDIA (nvidia-smi) and AMD drivers. Neither answered."), ""))

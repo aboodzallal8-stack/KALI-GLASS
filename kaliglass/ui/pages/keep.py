@@ -138,7 +138,7 @@ class SettingsPage(Page):
         self.up_b = button(t("Check now"), self.check_update, "refresh")
         self.up_go = button(t("Restart into the new version"), lambda: self.ctx.restart(), "check", "main")
         self.up_go.setVisible(bool(update.installed()))
-        up.add(label(t("Updates"), "head"), line(t("Update by itself"), auto, t("Looks on GitHub when the app starts and every six hours. No password needed.")),
+        up.add(label(t("Updates"), "head"), line(t("Update by itself"), auto, t("Looks on GitHub when the app starts and every hour. No password needed.")),
                self.up_state, row(self.up_b, self.up_go, None))
         self.ctx.updateChecked.connect(self.checked)
         self.body.addWidget(up)
