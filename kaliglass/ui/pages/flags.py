@@ -882,15 +882,17 @@ class FlagsPage(Page):
         self.fill_shop(None, None)
         own, self.shape_s = Glass(gap=10), State("info", "", wrap=True)
         self.shape_b = button(t("Take it out"), self.drop_shape, "trash")
+        self.shape_u = button(t("Copy command"), lambda: self.ctx.copy("flatpak update org.vinegarhq.Sober"), "copy")
+        self.watch_shape = QTimer(self, interval=4000, timeout=self.show_shape)
         own.add(label(t("Try your own Korblox file"), "head"),
-                label(t("Puts your rightleg.mesh and an empty head in front of Roblox's files. Only you would see it, only on R6 maps, and other players with the plain body can look the same. Roblox now loads heads from its servers, so it may change nothing."), "sub", True),
-                row(button(t("Choose rightleg.mesh and try"), self.try_shape, "import", "main"), self.shape_b, None), self.shape_s)
+                label(t("Finds your rightleg.mesh in Downloads, puts it and an empty head in front of Roblox's files and opens Roblox. Wear the plain blocky body and join an R6 map. Only you would see it. Roblox now loads heads from its servers, so it may change nothing."), "sub", True),
+                row(button(t("Put it on and open Roblox"), self.try_shape, "play", "main"), button(t("Another file"), lambda: self.try_shape(True), "import"), self.shape_b, None), self.shape_s, self.shape_u)
         free = Glass(gap=10)
         free.add(label(t("The real Headless and Korblox, free, inside these maps"), "head"),
                  label(t("These maps let you wear shop items while you play there. It costs nothing, needs no VPN and no files, and is no risk for your account. Outside the map your own look comes back."), "sub", True))
         for name, about, place, texts in self.WEAR:
             h = row(column(label(name, "name"), label(t(about), "sub", True)), *[button("\u200e" + c, lambda c=c: self.ctx.copy(c), "copy") for c in texts],
-                    button(t("Play"), lambda place=place: self.closed() and self.launch(servers.link(place)), "play", "main"), gap=10)
+                    button(t("Play"), lambda place=place, word=texts[0]: self.wear(place, word), "play", "main"), gap=10)
             h.setStretch(0, 1)
             free.add(h)
         free.add(label(t("The same two numbers work in Berry Avenue: Avatar, Menu, Equipped, Import ID."), "sub", True))
@@ -985,6 +987,11 @@ class FlagsPage(Page):
     WANT = {"headless": (("headless head", "headless", "invisible head"), lambda i: i.get("itemType") == "Bundle" and i.get("bundleType") in (1, 4) or i.get("assetType") == 8 and re.search(r"\bheadless head\b", str(i.get("name")), re.I) and "for headless" not in str(i.get("name")).lower()),
             "korblox": (("korblox right leg", "korblox leg", "skeleton right leg"), lambda i: i.get("assetType") in (30, 31) or re.search(r"\b(leg|korblox)\b" if i.get("itemType") == "Bundle" else r"\bleg\b", str(i.get("name")), re.I) and "for korblox" not in str(i.get("name")).lower())}
 
+    def wear(self, place, word):
+        if self.closed():
+            self.ctx.copy(word)                    # ready to paste in the map
+            self.launch(servers.link(place))
+
     def ask_shop(self):
         def go():
             out = {}
@@ -1011,12 +1018,15 @@ class FlagsPage(Page):
                 h.setStretch(1, 1)
                 self.shop.add(h)
 
-    def try_shape(self):
-        d = Path.home() / "Downloads"
-        f, _ = QFileDialog.getOpenFileName(self, t("Choose rightleg.mesh and try"), str(d if d.is_dir() else Path.home()), "Roblox mesh (*.mesh)")
-        if f and (looks.shape() or self.sure()):
-            self.ctx.attempt(lambda: looks.put_shape(f), t("Saved. It takes effect the next time Roblox starts."))
-        self.show_looks()
+    def try_shape(self, ask=False):
+        """All in one press: find the file, put it in place, open Roblox, then watch what it does with it."""
+        f = None if ask else looks.find_mesh()
+        if not f:
+            d = Path.home() / "Downloads"
+            f, _ = QFileDialog.getOpenFileName(self, t("Choose rightleg.mesh"), str(d if d.is_dir() else Path.home()), "Roblox mesh (*.mesh)")
+        if f and (looks.shape() or self.sure()) and self.closed() and self.ctx.attempt(lambda: looks.put_shape(f)):
+            self.launch()
+        self.show_shape()
 
     def drop_shape(self):
         self.ctx.attempt(looks.clear_shape, t("Saved. It takes effect the next time Roblox starts."))
@@ -1024,19 +1034,27 @@ class FlagsPage(Page):
 
     def show_looks(self):
         self.show_sky()
-        on = looks.shape()
-        self.shape_b.setEnabled(bool(on))
-        seen = looks.shape_seen()
-        said = {"both": ("yes", t("Roblox opened your leg and the empty head. If you still see no change, the map uses R15 bodies: try an R6 map.")),
-                "leg": ("warn", t("Roblox opened your leg, but not the head: that one comes from its servers. Look at your leg on an R6 map.")),
-                "head": ("warn", t("Roblox opened the empty head, but not your leg.")),
-                "none": ("no", t("Roblox ran and opened none of these files, so this way does nothing on your version. Take it out and use the free maps above.")),
-                "blind": ("info", t("This disk does not note which files are read, so only your eyes can tell. Look at yourself on an R6 map."))}
-        self.shape_s.put(*(said.get(seen) or ("yes", t("In place: {} files. Close Roblox fully, open it, join an R6 map, then come back here: this line will say whether Roblox used them.", len(on)))) if on else ("info", t("Not in use.")))
+        self.show_shape()
         for k, b in self.look_t.items():
             b.setChecked(k == looks.now())
             if k:
                 b.setIcon(QIcon(QPixmap.fromImage(looks.draw(k, self.color.color, 112, 112))))
+
+    def show_shape(self):
+        on = looks.shape()
+        self.shape_b.setEnabled(bool(on))
+        seen = looks.shape_seen()
+        self.shape_u.setVisible(seen == "dead")
+        said = {"both": ("yes", t("Roblox opened your leg and the empty head. If you still see no change, the map uses R15 bodies: try an R6 map.")),
+                "leg": ("warn", t("Roblox opened your leg, but not the head: that one comes from its servers. Look at your leg on an R6 map.")),
+                "head": ("warn", t("Roblox opened the empty head, but not your leg.")),
+                "none": ("no", t("Roblox joined a map and read other replaced files, but never the body ones. Replacing works on your computer. If this was an R6 map and you wear the plain blocky body, Roblox no longer uses these files and none can work: use the free maps above.")),
+                "dead": ("no", t("Roblox read no replaced file at all, so replacing does not reach it here. Update Sober with the command below, then press the button again.")),
+                "blind": ("info", t("This disk does not note which files are read, so only your eyes can tell. Look at yourself on an R6 map."))}
+        self.shape_s.put(*(said.get(seen) or ("yes", t("In place: {} files. Join an R6 map in Roblox and stay half a minute with this window open: the answer comes by itself.", len(on)))) if on else ("info", t("Not in use.")))
+        if self.watch_shape.isActive() and seen:          # the answer came while the game was open
+            servers.say(said[seen][1])
+        self.watch_shape.start() if on and not seen else self.watch_shape.stop()
 
     def recolor(self, c):
         self.ctx.settings.put("pointer_color", c)

@@ -1040,8 +1040,8 @@
  "This version of Roblox no longer holds these files, so there is nothing to replace.": "نسخة روبلوكس هذه لم تعد تحتوي هذه الملفات، فلا يوجد ما يُستبدل.",
  "Take it out": "أزله",
  "Try your own Korblox file": "جرّب ملف الكوربلوكس الخاص بك",
- "Puts your rightleg.mesh and an empty head in front of Roblox's files. Only you would see it, only on R6 maps, and other players with the plain body can look the same. Roblox now loads heads from its servers, so it may change nothing.": "يضع ملف rightleg.mesh الخاص بك ورأسًا فارغًا قبل ملفات روبلوكس. تراه أنت فقط، وفي مابات R6 فقط، وقد يظهر لاعبون آخرون بالجسم العادي بالشكل نفسه. روبلوكس يحمّل الرؤوس الآن من سيرفراته، فقد لا يتغير شيء.",
- "Choose rightleg.mesh and try": "اختر rightleg.mesh وجرّب",
+ "Finds your rightleg.mesh in Downloads, puts it and an empty head in front of Roblox's files and opens Roblox. Wear the plain blocky body and join an R6 map. Only you would see it. Roblox now loads heads from its servers, so it may change nothing.": "يلقى ملف rightleg.mesh في التنزيلات، ويضعه مع رأس فارغ قبل ملفات روبلوكس، ويفتح روبلوكس. البس الجسم المربع العادي وادخل ماب R6. تراه أنت فقط. روبلوكس يحمّل الرؤوس الآن من سيرفراته، فقد لا يتغير شيء.",
+ "Choose rightleg.mesh": "اختر rightleg.mesh",
  "Not in use.": "غير مستخدم.",
  "Hide the dock in apps": "إخفاء شريط التطبيقات داخل البرامج",
  "It slides away while an app is in front. Touch the bottom edge of the screen with the mouse to bring it back.": "ينزلق ويختفي ما دام برنامج مفتوحًا أمامك. المس الحافة السفلية للشاشة بالماوس فيرجع.",
@@ -1053,7 +1053,10 @@
  "Roblox opened your leg and the empty head. If you still see no change, the map uses R15 bodies: try an R6 map.": "روبلوكس قرأ الرجل والرأس الفارغ. إذا ما تغير شيء فالماب يستخدم أجسام R15، جرّب ماب R6.",
  "Roblox opened your leg, but not the head: that one comes from its servers. Look at your leg on an R6 map.": "روبلوكس قرأ الرجل لكن ما قرأ الرأس، لأنه يجيبه من سيرفراته. شوف رجلك في ماب R6.",
  "Roblox opened the empty head, but not your leg.": "روبلوكس قرأ الرأس الفارغ لكن ما قرأ الرجل.",
- "Roblox ran and opened none of these files, so this way does nothing on your version. Take it out and use the free maps above.": "روبلوكس اشتغل وما قرأ أي ملف منها، يعني هذه الطريقة ما تفيد على نسختك. أزلها واستخدم المابات المجانية فوق.",
+ "Roblox joined a map and read other replaced files, but never the body ones. Replacing works on your computer. If this was an R6 map and you wear the plain blocky body, Roblox no longer uses these files and none can work: use the free maps above.": "روبلوكس دخل ماب وقرأ ملفات بديلة ثانية، لكن ما قرأ ملفات الجسم أبدًا. التبديل شغال على جهازك. إذا كان الماب R6 وأنت لابس الجسم المربع العادي، فروبلوكس ترك هذه الملفات وما يفيد أي ملف: استخدم المابات المجانية فوق.",
  "This disk does not note which files are read, so only your eyes can tell. Look at yourself on an R6 map.": "هذا القرص ما يسجل الملفات المقروءة، فتأكد بعينك. شوف شكلك في ماب R6.",
- "In place: {} files. Close Roblox fully, open it, join an R6 map, then come back here: this line will say whether Roblox used them.": "وُضعت الملفات: {}. أغلق روبلوكس تمامًا وافتحه وادخل ماب R6، ثم ارجع هنا: هذا السطر يقول لك هل استخدمها روبلوكس."
+ "In place: {} files. Join an R6 map in Roblox and stay half a minute with this window open: the answer comes by itself.": "وُضعت الملفات: {}. ادخل ماب R6 في روبلوكس وابقَ نصف دقيقة وهذه النافذة مفتوحة، والنتيجة تجيك لحالها.",
+ "Put it on and open Roblox": "ركّبه وافتح روبلوكس",
+ "Another file": "ملف آخر",
+ "Roblox read no replaced file at all, so replacing does not reach it here. Update Sober with the command below, then press the button again.": "روبلوكس ما قرأ أي ملف بديل، يعني التبديل ما يوصل له على جهازك. حدّث Sober بالأمر تحت، ثم اضغط الزر مرة ثانية."
 }

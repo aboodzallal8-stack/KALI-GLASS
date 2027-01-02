@@ -232,7 +232,7 @@ def test_own_body_file(home, tmp_path, monkeypatch):
     pack("textures/a.png")
     with pytest.raises(ValueError, match="no longer holds"):
         looks.put_shape(good)
-    pack("avatar/meshes/rightleg.mesh", "avatar/meshes/leftleg.mesh", "avatar/heads/head.mesh", "avatar/heads/headA.mesh")
+    pack("avatar/meshes/rightleg.mesh", "avatar/meshes/leftleg.mesh", "avatar/heads/head.mesh", "avatar/heads/headA.mesh", "fonts/BuilderSans-Regular.otf", "textures/Cursors/KeyboardMouse/ArrowCursor.png")
     bad = tmp_path / "cut.mesh"
     for data in (b"", b"<html>", looks._nothing()[:-4]):
         bad.write_bytes(data)
@@ -242,20 +242,49 @@ def test_own_body_file(home, tmp_path, monkeypatch):
     assert len(list(looks.overlay().rglob("*.mesh"))) == 3
     looks.retire()                                       # the clean-up of old versions leaves it alone
     assert len(looks.shape()) == 3
-    assert looks.shape_seen() == ""                      # Roblox has not been started since
-    logs = looks._root() / "sober_logs"
-    logs.mkdir(parents=True)
-    (logs / "a.log").write_text("x")
-    later = time.time() + 60
-    os.utime(logs / "a.log", (later, later))
+    assert looks.shape_seen() == ""                      # no map joined since
     monkeypatch.setattr(looks.os, "statvfs", lambda p: type("V", (), {"f_flag": 0}))
-    files = [looks.overlay() / n for n in looks.shape()]
-    opened = lambda *fs: [os.utime(f, (f.stat().st_mtime + (30 if f in fs else 0), f.stat().st_mtime)) for f in files]
-    for fs, want in (((), "none"), (files[:1], "leg"), (files[1:2], "head"), (files, "both")):
-        opened(*fs)
-        assert looks.shape_seen() == want
+    logs, clock = looks._root() / "sober_logs", [time.time()]
+    logs.mkdir(parents=True)
+    monkeypatch.setattr(looks.time, "time", lambda: clock[0])
+    log_ = logs / "a.log"
+
+    def say(text):
+        log_.write_text(text)
+        os.utime(log_, (clock[0] + 60,) * 2)
+    opened = lambda fs, yes=True: [os.utime(f, (f.stat().st_mtime + (30 if yes else 0), f.stat().st_mtime)) for f in fs]
+    body = lambda: [looks.overlay() / n for n in looks.shape()]
+    spare = lambda: [looks.overlay() / n for n in looks._probe()[0]]
+    say("starting")
+    assert looks.shape_seen() == ""                      # the menu alone loads no body
+    say("Joining game 'x' place 1 at 1.1.1.1")
+    assert looks.shape_seen() == ""                      # still loading
+    assert len(spare()) == 2 and spare()[0].read_bytes() == b"x"
+    opened(spare()[:1])
+    clock[0] += 26
+    assert looks.shape_seen() == "none" and not spare() and not list(looks.overlay().rglob("*.otf"))
+    assert looks.shape_seen() == "none"                  # remembered after the test files are gone
+    opened(body()[:1])
+    assert looks.shape_seen() == "leg"                   # a later map did use it
+    opened(body()[1:2])
+    assert looks.shape_seen() == "both"
+    looks.put_shape(good)
+    say("Joining game 'x' place 1 at 1.1.1.1")
+    opened(body() + spare(), False)
+    looks.shape_seen()
+    clock[0] += 26
+    assert looks.shape_seen() == "dead"
+    looks.put_shape(good)
+    clock[0] += 90000
+    looks.retire()
+    assert not spare() and len(looks.shape()) == 3       # old test files go at the next start, the try stays
     monkeypatch.setattr(looks.os, "statvfs", lambda p: type("V", (), {"f_flag": os.ST_NOATIME}))
+    say("Joining game 'x' place 1 at 1.1.1.1")
     assert looks.shape_seen() == "blind"
+    (home / "Downloads").mkdir()
+    (home / "Downloads/rightleg(1).mesh").write_bytes(good.read_bytes())
+    (home / "Downloads/rightleg.mesh").write_bytes(b"cut")
+    assert looks.find_mesh().name == "rightleg(1).mesh"
     looks.clear_shape()
     assert looks.shape_seen() == ""
     assert not list(looks.overlay().rglob("*.mesh")) and looks.shape() == []
