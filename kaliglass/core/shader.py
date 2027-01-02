@@ -114,9 +114,9 @@ def put(style, strength, sharp, glass=False):
     cube = _dir() / "kali-glass.cube"
     if style:
         write_atomic(cube, table(style, strength))
-    if glass:          # a copy, because Sober sees its own folder and not where this app lives
+    if glass:          # it runs first, since it looks for pure white before colours change; a copy, because Sober sees its own folder and not where this app lives
         write_atomic(sheet, f"#define POWER {strength / 100:.2f}\n" + (ASSETS / "glass.fx").read_text("utf-8"))
-    write_atomic(own, f"{MARK}\neffects = {':'.join(n for n, use in (('lut', style), ('glass', glass), ('cas', sharp)) if use)}\nenableOnLaunch = True\ntoggleKey = Home\ncasSharpness = {sharp / 100:.2f}\n" + (f'lutFile = "{cube}"\n' if style else "")
+    write_atomic(own, f"{MARK}\neffects = {':'.join(n for n, use in (('glass', glass), ('lut', style), ('cas', sharp)) if use)}\nenableOnLaunch = True\ntoggleKey = Home\ncasSharpness = {sharp / 100:.2f}\n" + (f'lutFile = "{cube}"\n' if style else "")
                  + (f'glass = "{sheet}"\nreshadeTexturePath = "{_dir()}"\nreshadeIncludePath = "{_dir()}"\n' if glass else ""))          # without both folders vkBasalt takes the game down
 
 

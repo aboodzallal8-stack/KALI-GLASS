@@ -87,7 +87,7 @@ def main():
         from PySide6.QtWidgets import QApplication
     except ImportError as e:
         sys.exit(f"PySide6 is missing or broken ({e}). Run install.sh again, or: sudo apt install python3-pyside6.qtwidgets python3-pyside6.qtsvg")
-    from .core import desktop, display, effects, looks, servers, shellctl, wallpaper
+    from .core import desktop, display, effects, looks, servers, shader, shellctl, wallpaper
     from .ui.glass import D, later, load_fonts
     from .ui.i18n import lang, t
     from .ui.window import PAGES, Context, Window
@@ -127,6 +127,8 @@ def main():
         effects.refresh(ctx.backend, ctx.settings["picom"])
         shellctl.renew(ctx.backend)
         looks.retire()
+        if shader.on():
+            shader.put(**ctx.settings["shader"])
         keep = ctx.settings["wallpaper_on"]
         if keep is None and ctx.backend.id == "xfce":          # set with an earlier version, which did not write it down
             path, style = ctx.backend.current_wallpaper("")

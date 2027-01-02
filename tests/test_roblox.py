@@ -890,7 +890,7 @@ def test_glass_over_the_game(home):
     text = (d / "vkBasalt.conf").read_text()
     assert "effects = glass\n" in text and f'reshadeIncludePath = "{d}"' in text and f'reshadeTexturePath = "{d}"' in text and "technique" in (d / "kali-glass.fx").read_text()
     shader.put("night", 70, 20, True)
-    assert "effects = lut:glass:cas\n" in (d / "vkBasalt.conf").read_text()
+    assert "effects = glass:lut:cas\n" in (d / "vkBasalt.conf").read_text()
     shader.put("", 70, 0)
     assert not list(d.iterdir())
 
@@ -981,7 +981,7 @@ def test_windows_sets_become_what_roblox_accepts():
     assert works == {"FFlagDebugSkyGray": True, "DFIntTextureQualityOverride": 2} and fps == 240 and left == ["DFIntConnectionMTUSize"]
     assert extra == {"DFIntDebugFRMQualityLevelOverride": 3, "FIntFRMMaxGrassDistance": 0, "FIntFRMMinGrassDistance": 0, "DFFlagTextureQualityOverrideEnabled": True}
     assert ff.doctor({**works, **extra})["ignored"] == []
-    page = '# All\ntext\n## Gray sky!\n```json\n{"FFlagDebugSkyGray": "True"}\n```\nmore\n```\nnot flags\n```\n### Fps\n```\n{"DFIntTaskSchedulerTargetFps": 90}\n```\n'
+    page = '# All\ntext\n## Gray sky!\n###### a remark\n```json\n{"FFlagDebugSkyGray": "True"}\n```\nmore\n```\nnot flags\n```\n### Fps\n```\n{"DFIntTaskSchedulerTargetFps": 90}\n```\n'
     assert market.blocks(page) == [("Gray sky", {"FFlagDebugSkyGray": "True"}), ("Fps", {"DFIntTaskSchedulerTargetFps": 90})]
     for bad in ("https://github.com.evil.com/a/b", "http://localhost/a", "file:///etc/passwd", ""):
         with pytest.raises(ValueError):
@@ -1072,3 +1072,30 @@ def test_which_screen_the_game_belongs_on():
 
 def test_a_slow_server_loses():
     assert regions.slow({"fps": 59.9}) == regions.slow({"fps": None}) == 0 and regions.slow({"fps": 50}) == 24
+
+
+# ---------------------------------------------------------------- 1.18: glass on the white pages only, Masterstrap from its file, sets inside a README
+def test_masterstrap_from_its_file(home, tmp_path):
+    import tarfile
+    def pack(name, *files):
+        with tarfile.open(tmp_path / name, "w:gz") as z:
+            for f in files:
+                (tmp_path / "x").write_text("#!/bin/sh\n")
+                z.add(tmp_path / "x", f)
+        return tmp_path / name
+    (home / ".local/bin/masterstrap").unlink(missing_ok=True)
+    for bad in (pack("a.tar.gz", "other/thing"), pack("b.tar.gz", "../Masterstrap"), tmp_path / "x"):
+        with pytest.raises(ValueError):
+            ff.Masterstrap.unpack(bad)
+    assert not ff.Masterstrap.program() and not list((home / ".local/lib/masterstrap").iterdir())
+    for name in ("Masterstrap-linux-x64/Masterstrap", "masterstrap"):          # the second one is an update, in another shape
+        ff.Masterstrap.unpack(pack("c.tar.gz", name, name + ".so"))
+        assert ff.Masterstrap.program() == str(home / ".local/lib/masterstrap/app/Masterstrap")
+    assert [p.name for p in (home / ".local/lib/masterstrap").iterdir()] == ["app"]
+
+
+def test_sets_written_in_a_readme(monkeypatch):
+    from kaliglass.core import market
+    monkeypatch.setattr(market, "SETS", (("a/b", "README.md#Boost", "One"), ("a/b", "README.md#Gone", "Two")))
+    monkeypatch.setattr(market, "_read", lambda url: '### Boost\n###### 1-3\n```json\n{"FFlagDebugSkyGray": "True"}\n```\n')
+    assert [(s["name"], s["flags"]) for s in market.shelf()] == [("One", {"FFlagDebugSkyGray": True})]

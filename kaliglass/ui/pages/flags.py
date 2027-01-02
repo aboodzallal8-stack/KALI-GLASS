@@ -443,7 +443,11 @@ class FlagsPage(Page):
         self.opens_state = State("info", "", wrap=True)
         self.opens_copy = button(t("Copy my flags"), lambda: self.ctx.copy(json.dumps(self.draft, indent=4)), "copy")
         self.opens_get = button(t("Install it"), self.get_runner, "import", "main")
-        col.addWidget(Glass(gap=8).add(line(t("Roblox opens with"), self.opens), row(self.opens_state, self.opens_copy, self.opens_get)))
+        self.opens_file = button(t("I have its file"), self.runner_file, "folder")
+        bring = row(column(label(t("Flags from a link or a file")), label(t("They work in Sober and need no Masterstrap. What Roblox no longer accepts is pointed out."), "sub", True)),
+                    button(t("From a link"), lambda: self.open_tab("market"), "import"), button(t("From a file"), self.imp, "folder"))
+        bring.setStretch(0, 1)
+        col.addWidget(Glass(gap=8).add(line(t("Roblox opens with"), self.opens), row(self.opens_state, self.opens_copy, self.opens_file, self.opens_get), bring))
         self.easy_b, pair = {}, []
         for key, preset_, _, ico, name, about in EASY:
             g = Glass(gap=8)
@@ -480,6 +484,7 @@ class FlagsPage(Page):
         gone = {"sober": ff.SoberTarget, "masterstrap": ff.Masterstrap, "mocktail": ff.MocktailTarget}[k]().problem()
         self.opens_copy.setVisible(k == "masterstrap" and not gone)
         self.opens_get.setVisible(bool(gone) and k == "masterstrap")
+        self.opens_file.setVisible(bool(gone) and k == "masterstrap")
         self.opens_state.put("warn" if gone or k != "sober" else "yes", t(gone) + " " + t("Until then Sober opens it.") if gone and k != "sober" else t(gone) if gone else {
             "sober": t("The safest. Roblox reads 18 flags here and leaves out all others."),
             "masterstrap": t("Uses the flag list inside Masterstrap, so copy your set and paste it there once. By its own description Masterstrap also puts flags into the running game, which would explain why others work with it. Roblox does not allow that and can ban an account for it, so this is your decision. The best server is handed to it as a link."),
@@ -490,6 +495,12 @@ class FlagsPage(Page):
         if confirm(self, t("Install Masterstrap?"), t("It is another team's program. This opens a terminal with the command from its own page. When it is done, come back here.") + "\n\n\u200e" + ff.MASTERSTRAP_GET, t("Install")):
             if not util.in_terminal(ff.MASTERSTRAP_GET):
                 self.ctx.copy(ff.MASTERSTRAP_GET)
+
+    def runner_file(self):
+        f, _ = QFileDialog.getOpenFileName(self, t("Choose Masterstrap-linux-x64.tar.gz"), str(Path.home() / "Downloads"), "Masterstrap (*.tar.gz *.tgz);;All (*)")
+        if f:
+            self.ctx.attempt(lambda: ff.Masterstrap.unpack(f), t("Masterstrap is in place."))
+            self.show_runner()
 
     def easy_flags(self, preset):
         return next((p["flags"] for p in ff.presets() if p["builtin"] and p["id"] == preset), {})
@@ -871,7 +882,7 @@ class FlagsPage(Page):
         self.light_b.hide()
         self.glass_t = Toggle(bool(sh.get("glass")))
         self.glass_t.clicked.connect(lambda on: self.shine(glass=on))
-        light.add(label(t("Liquid glass and light"), "head"), line(t("Liquid glass"), self.glass_t, t("The game lies behind a sheet of glass: rounded corners, a bright rim, and an edge that bends the picture. The middle stays as it is, so aiming does not change. Roblox's own menus keep their shape.")), self.light_g, line(t("Strength"), self.strong), line(t("Sharpness"), self.sharp, t("Makes edges and textures crisper.")),
+        light.add(label(t("Liquid glass and light"), "head"), line(t("Liquid glass"), self.glass_t, t("Only Roblox's white pages turn into glass. A game stays exactly as it is. For this, Roblox has to be in its light colours, not dark.")), self.light_g, line(t("Strength"), self.strong), line(t("Sharpness"), self.sharp, t("Makes edges and textures crisper.")),
                   row(self.light_s, self.light_b), label(t("The Home key turns it on and off while you play. It changes only the finished picture on your screen, through vkBasalt, which Sober supports. Roblox has not said whether it minds, so it is your choice."), "sub", True))
         light.hide()
         self.light = light
@@ -906,6 +917,7 @@ class FlagsPage(Page):
             h.setStretch(0, 1)
             free.add(h)
         free.add(label(t("The same two numbers work in Berry Avenue: Avatar, Menu, Equipped, Import ID."), "sub", True))
+        free.add(line(t("In a map of your own"), button(t("Copy the script"), lambda: self.ctx.copy(self.DRESS), "copy"), t("Open your map in Roblox Studio, add a Script under ServerScriptService and paste it. Every player there wears both, and everybody sees it.")))
         col = column(light, heaven, card, free, self.shop, own, gap=12)
         col.addStretch(1)
         col.setContentsMargins(0, 0, 0, 0)
@@ -996,6 +1008,29 @@ class FlagsPage(Page):
             ("Brookhaven", "Open the avatar editor there, find Roblox Catalog ID and paste a number: the first is Headless, the second Korblox.", 4924922222, ("134082579", "139607718")))
     WANT = {"headless": (("headless head", "headless", "invisible head"), lambda i: i.get("itemType") == "Bundle" and i.get("bundleType") in (1, 4) or i.get("assetType") == 8 and re.search(r"\bheadless head\b", str(i.get("name")), re.I) and "for headless" not in str(i.get("name")).lower()),
             "korblox": (("korblox right leg", "korblox leg", "skeleton right leg"), lambda i: i.get("assetType") in (30, 31) or re.search(r"\b(leg|korblox)\b" if i.get("itemType") == "Bundle" else r"\bleg\b", str(i.get("name")), re.I) and "for korblox" not in str(i.get("name")).lower())}
+
+    DRESS = """-- Headless and Korblox for everyone in your own map (a Script in ServerScriptService)
+local Players = game:GetService("Players")
+
+local function watch(player)
+    local function dress(character)
+        local humanoid = character:WaitForChild("Humanoid")
+        local look = humanoid:GetAppliedDescription()
+        look.Head = 134082579
+        look.RightLeg = 139607718
+        humanoid:ApplyDescription(look)
+    end
+    player.CharacterAppearanceLoaded:Connect(dress)
+    if player:HasAppearanceLoaded() and player.Character then
+        dress(player.Character)
+    end
+end
+
+Players.PlayerAdded:Connect(watch)
+for _, player in Players:GetPlayers() do
+    watch(player)
+end
+"""
 
     def wear(self, place, word):
         if self.closed():
@@ -1429,7 +1464,7 @@ class FlagsPage(Page):
         self.market_s = State("info", "", wrap=True)
         self.goods = column(gap=8)
         card = Glass(gap=10).add(label(t("Flag market"), "head"), label(t("Sets other people publish on GitHub, fetched now. Each one is checked against the flags Roblox accepts today, and what no longer works is replaced by what does the same job, where there is such a thing."), "sub"),
-                                 row(self.gh, button(t("Open link"), self.open_gh, "import")), self.market_s)
+                                 row(self.gh, button(t("Open link"), self.open_gh, "import"), button(t("From a file"), self.imp, "folder")), self.market_s)
         card.box.addLayout(self.goods)
         return card
 
@@ -1448,16 +1483,20 @@ class FlagsPage(Page):
             for s in found:
                 what = t("Works: {}   Replaced: {}   Left out: {}", s["works"], s["extra"], len(s["left"]))
                 use = button(t("Use"), lambda s=s: self.use_goods(s), "check", tip=t("Use {}", t(s["name"])))
-                use.setEnabled(bool(s["works"] + s["extra"]))
-                self.goods.addLayout(line(f"{t(s['name'])}  \u2066{s['repo']}\u2069", use, what))
+                add = button(t("Add"), lambda s=s: self.use_goods(s, True), "plus", tip=t("Add {} to the set you have", t(s["name"])))
+                for b in (use, add):
+                    b.setEnabled(bool(s["works"] + s["extra"]))
+                r = row(column(label(f"{t(s['name'])}  \u2066{s['repo']}\u2069"), label(what, "sub")), add, use)
+                r.setStretch(0, 1)
+                self.goods.addLayout(r)
         later(self, ask, done)
 
-    def use_goods(self, s):
+    def use_goods(self, s, add=False):
         """Only flags Roblox accepts go into the set, and the frame limit goes where Roblox reads it."""
-        self.set_draft(dict(s["flags"]))
+        self.set_draft({**(self.draft if add else {}), **s["flags"]})
         if s["fps"]:
             self.ctx.settings.put("roblox_fps", s["fps"])
-        self.ctx.toast(t("{} is ready with {} flags. Press the start button.", t(s["name"]), len(s["flags"])))
+        self.ctx.toast(t("{} is ready with {} flags. Press the start button.", t(s["name"]), len(self.draft)))
 
     # --- presets ------------------------------------------------------------
     def make_presets(self):

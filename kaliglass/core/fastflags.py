@@ -9,6 +9,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import tarfile
 import time
 import urllib.request
 from pathlib import Path
@@ -379,6 +380,30 @@ class Masterstrap(SoberTarget):
             if d.is_dir():
                 spots += [*sorted(d.glob("[Mm]asterstrap*")), *sorted(d.glob("[Mm]asterstrap*/Masterstrap")), *sorted(d.glob("[Mm]asterstrap*/*/Masterstrap"))]
         return next((str(p) for p in spots if runs(p) and p.suffix.lower() not in (".sh", ".gz", ".zip", ".png")), None)
+
+    @staticmethod
+    def unpack(path):
+        """A downloaded Masterstrap-linux-x64.tar.gz, put where its own installer puts it."""
+        lib = home() / ".local/lib/masterstrap"
+        new, old = lib / "app.new", lib / "app.old"
+        shutil.rmtree(new, ignore_errors=True)
+        try:
+            with tarfile.open(path) as z:
+                z.extractall(new, filter="data")          # nothing can land outside this folder
+            exe = next((p for p in sorted(new.rglob("*")) if p.name.lower() == "masterstrap" and p.is_file()), None)
+            if not exe:
+                raise ValueError(T("Masterstrap is not inside this file. The right one is called Masterstrap-linux-x64.tar.gz."))
+            exe.chmod(0o755)
+            shutil.rmtree(old, ignore_errors=True)
+            if (lib / "app").exists():
+                (lib / "app").rename(old)
+            exe.rename(exe.with_name("Masterstrap"))
+            exe.parent.rename(lib / "app")
+        except tarfile.TarError as e:
+            raise ValueError(T("Masterstrap is not inside this file. The right one is called Masterstrap-linux-x64.tar.gz.")) from e
+        finally:
+            shutil.rmtree(new, ignore_errors=True)
+        shutil.rmtree(old, ignore_errors=True)
 
     def problem(self):
         return "" if self.program() else T("Masterstrap was not found on this computer.")

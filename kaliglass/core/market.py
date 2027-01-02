@@ -12,7 +12,8 @@ from .util import log
 T = lambda s: s
 RAW = "https://raw.githubusercontent.com/"
 SETS = (("dyokism/sober-fastflags", "presets/max-fidelity.json", T("Best looks")), ("dyokism/sober-fastflags", "presets/balanced.json", T("Balanced")), ("dyokism/sober-fastflags", "presets/low-end.json", T("Weak computers")),
-        ("ThunderBoltCODMYT/My-JSON-for-Roblox-Rivals", "BetterFPS.json", T("More FPS")), ("ThunderBoltCODMYT/My-JSON-for-Roblox-Rivals", "RobloxRivalsFFlags.json", T("RIVALS")))
+        ("ThunderBoltCODMYT/My-JSON-for-Roblox-Rivals", "BetterFPS.json", T("More FPS")), ("ThunderBoltCODMYT/My-JSON-for-Roblox-Rivals", "RobloxRivalsFFlags.json", T("RIVALS")),
+        ("Dantezz025/Roblox-Fast-Flags", "README.md#Boost FPS (Comfort To Play)", T("Smooth play")), ("Dantezz025/Roblox-Fast-Flags", "README.md#Absoulutely kills your game graphics", T("Lowest graphics")))
 
 
 def _read(url):
@@ -29,8 +30,10 @@ def shelf():
     """The sets this app knows about, as they are today."""
     def one(s):
         try:
-            return _set(s[2], s[0], library.read_text(_read(f"{RAW}{s[0]}/HEAD/{s[1]}")))
-        except (OSError, ValueError) as e:
+            path, _, head = s[1].partition("#")
+            text = _read(f"{RAW}{s[0]}/HEAD/{path}")
+            return _set(s[2], s[0], dict(blocks(text))[head] if head else library.read_text(text))
+        except (OSError, ValueError, KeyError) as e:
             log.info("flag set %s: %s", s[1], e)
     with ThreadPoolExecutor(5) as pool:
         found = [s for s in pool.map(one, SETS) if s]
@@ -40,9 +43,9 @@ def shelf():
 
 
 def blocks(text):
-    """[(heading, flags)] of every set written out in a page."""
+    """[(heading, flags)] of every set written out in a page. The smallest headings are left out, because lists use them for remarks."""
     out, head = [], ""
-    for m in re.finditer(r"^#{1,6}\s+([^\n]+)$|^```\w*\s*\n(\{.*?\})\s*^```", text, re.M | re.S):
+    for m in re.finditer(r"^#{1,5}\s+([^\n]+)$|^```\w*\s*\n(\{.*?\})\s*^```", text, re.M | re.S):
         if m[1] and not m[2]:
             head = re.sub(r"[^\w\s().,+-]", "", m[1]).strip()[:60]
             continue
