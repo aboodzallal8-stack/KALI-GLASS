@@ -116,6 +116,10 @@ class Dock(Pane):
     def __init__(self, shell):
         super().__init__(shell, 22, below=False)
         self.items, self.mouse, self._grow, self.bounce = [], None, 0.0, {}
+        self._away, self.busy, self.held = 0.0, False, False          # slid out of sight, an app is in front, kept by the mouse or a menu
+        self._slide = QPropertyAnimation(self, b"away", self, duration=190, easingCurve=QEasingCurve.OutCubic)
+        self._touch = QTimer(self, interval=110, singleShot=True, timeout=self.peek)          # so that passing over the edge does not call it
+        self._leave = QTimer(self, interval=450, singleShot=True, timeout=self.let_go)
         self.setMouseTracking(True)
         self.setWindowTitle("KALI GLASS dock")
         self._anim = QPropertyAnimation(self, b"grow", self, duration=160, easingCurve=QEasingCurve.OutCubic)
@@ -129,6 +133,31 @@ class Dock(Pane):
         self._grow = v
         self.update()
     grow = Property(float, _get, _set)
+
+    def _get_away(self):
+        return self._away
+
+    def _set_away(self, v):
+        self._away = v
+        self._mask()
+        self.update()
+    away = Property(float, _get_away, _set_away)
+
+    def settle(self):
+        """Out of sight while an app is in front, back on the empty desktop or when the mouse asks for it."""
+        to = 1.0 if self.busy and not self.held else 0.0
+        if (self._slide.endValue() if self._slide.state() == QPropertyAnimation.Running else self._away) != to:
+            self._slide.stop()
+            self._slide.setEndValue(to)
+            self._slide.start()
+
+    def peek(self):
+        self.held = not self.shell.gaming
+        self.settle()
+
+    def let_go(self):
+        self.held = False
+        self.settle()
 
     @property
     def bar(self):
@@ -153,15 +182,23 @@ class Dock(Pane):
         self.setGeometry(g.x() + (g.width() - w) // 2, g.bottom() + 1 - h, w, h)
         if not self.isVisible():
             self.show()
+        self.busy = self.shell.opt["tuck"] and any(w["active"] and not w["hidden"] and self.near(w) for w in windows)
+        self.settle()
         self.reserve()
         self._mask()
         self.update()
 
+    def near(self, w):
+        r = self.shell.x.rect(w["id"])
+        return bool(r) and self.shell.geo.intersects(QRect(*r))          # an app on another monitor is not in the way
+
     def reserve(self):
-        self.shell.x.reserve_bottom(int(self.winId()), self.x(), self.width(), self.ICON + 24)
+        self.shell.x.reserve_bottom(int(self.winId()), self.x(), self.width(), 0 if self.shell.opt["tuck"] else self.ICON + 24)
 
     def _mask(self):
-        """While idle, the empty space above the dock lets clicks through."""
+        """While idle, the empty space above the dock lets clicks through. Out of sight, only a thin line at the edge feels the mouse."""
+        if self._away >= 1:
+            return self.setMask(QRegion(0, self.height() - 2, self.width(), 2))
         self.clearMask() if self.mouse is not None else self.setMask(QRegion(0, self.ROOM - 18, self.width(), self.height()))
 
     def spots(self):
@@ -223,6 +260,9 @@ class Dock(Pane):
     def paintEvent(self, e):
         p = QPainter(self)
         p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        if self._away >= 1:
+            return
+        p.translate(0, self._away * (self.height() - self.ROOM + self.PAD))
         r = self.bar
         self.glass(p, r, flat=True)
         self.flares(p, r)
@@ -288,7 +328,16 @@ class Dock(Pane):
         self._anim.setEndValue(to)
         self._anim.start()
 
+    def enterEvent(self, e):
+        self._leave.stop()
+        if self._away:
+            self._touch.start()
+        else:
+            self.held = True
+
     def mouseMoveEvent(self, e):
+        if self._away:
+            return
         first = self.mouse is None
         self.mouse = e.position().x()
         if first:
@@ -297,13 +346,15 @@ class Dock(Pane):
         self.update()
 
     def leaveEvent(self, e):
+        self._touch.stop()
+        self._leave.start()
         self._ease(0.0)
         self.mouse = None
         QTimer.singleShot(180, lambda: self.mouse is None and self._mask())
 
     def mouseReleaseEvent(self, e):
         it = self.hit(e.position().x())
-        if not it or e.position().y() < self.ROOM - 40:
+        if not it or self._away or e.position().y() < self.ROOM - 40:
             return
         if it["key"] == PAD_KEY:
             return self.shell.open_pad()
@@ -338,7 +389,11 @@ class Dock(Pane):
                 m.addAction(t("Keep in the dock"), lambda: self.shell.pin(a["id"], True))
         if it["wins"]:
             m.addAction(t("Close"), lambda: [self.shell.x.shut(w["id"]) for w in it["wins"]])
+        QTimer.singleShot(0, self._leave.stop)          # opening the menu counts as leaving the dock
+        m.aboutToShow.connect(lambda: QTimer.singleShot(200, self._leave.stop))
         m.exec(QPoint(at.x() - m.sizeHint().width() // 2, self.y() + self.ROOM - m.sizeHint().height() - 12))
+        if not self.underMouse():
+            self._leave.start()
 
 
 class Card(Pane):
@@ -955,7 +1010,7 @@ def main():
         panel.split(hide=shellctl.hidden(shell.opt))
         QTimer.singleShot(1500, shell.reload)
     QTimer.singleShot(60_000, shell.renew)
-    again = QTimer(interval=3 * 3600 * 1000, timeout=shell.renew)
+    again = QTimer(interval=3600 * 1000, timeout=shell.renew)
     again.start()
     log.info("glass shell started")
     return app.exec()

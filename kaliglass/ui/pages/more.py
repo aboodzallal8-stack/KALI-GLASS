@@ -30,6 +30,7 @@ class ShellPage(Page):
         for k, name, about in (("panel", "Glass top panel", "Splits your panel into floating pieces of glass."),
                                ("island", "Glass island", "In the middle of the top edge: time, date, weather, the song, and your Roblox ping. Click it for the quick panel, click the song to pause it, turn the mouse wheel on it for the volume."),
                                ("dock", "Dock", "Your apps along the bottom. Right-click an app to keep or remove it."),
+                               ("tuck", "Hide the dock in apps", "It slides away while an app is in front. Touch the bottom edge of the screen with the mouse to bring it back."),
                                ("pad", "All apps", "The first icon of the dock opens every app on one sheet of glass, with a search field."),
                                ("media", "Music card", "Shows what is playing in your browser or music app."),
                                ("lyrics", "Words of the song", "Shows the words in time with the music. The song's name goes to lrclib.net, a free library, to find them."),

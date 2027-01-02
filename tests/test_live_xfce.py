@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 
 import pytest
@@ -101,6 +102,13 @@ def test_picom_takes_over_and_hands_back(be):
     assert desktop.compositor_running() and not effects.ours() and xq("xfwm4", "/general/use_compositing") == "true"
 
 
+def _dock_height(win):
+    """Height of the part of the dock that can be seen and clicked."""
+    out = subprocess.run(["xwininfo", "-shape", "-id", str(win)], capture_output=True, text=True).stdout
+    m = re.search(r"Window shape extents:\s+\d+x(\d+)", out)
+    return int(m[1]) if m else 0
+
+
 def test_glass_shell_and_way_back(be, monkeypatch):
     from kaliglass.core import panel, shellctl
     from kaliglass.core.x11 import X
@@ -124,7 +132,19 @@ def test_glass_shell_and_way_back(be, monkeypatch):
         want = {"KALI GLASS panel", "KALI GLASS dock", "KALI GLASS vitals", "KALI GLASS island"}
         assert pump(lambda: want <= {w["title"] for w in x.windows()}, 15)
         dock = next(w for w in x.windows() if w["title"] == "KALI GLASS dock")
-        assert x.prop(dock["id"], "_NET_WM_STRUT_PARTIAL")[3] > 40
+        room = lambda: x.prop(dock["id"], "_NET_WM_STRUT_PARTIAL")[3]
+        assert room() == 0                                     # it hides in apps, so they get the whole height
+        seen = lambda: _dock_height(dock["id"]) > 40
+        assert pump(seen, 5)
+        app_ = subprocess.Popen([sys.executable, "-c", "from PySide6.QtWidgets import *\na=QApplication(['mine'])\nw=QLabel('mine');w.resize(300,200);w.show()\na.exec()"], stderr=subprocess.DEVNULL)
+        try:
+            assert pump(lambda: _dock_height(dock["id"]) <= 2, 12)
+        finally:
+            app_.kill()
+        assert pump(seen, 8)
+        shellctl.save(tuck=False)
+        assert pump(lambda: room() > 40, 8)
+        shellctl.save(tuck=True)
         kind = lambda: {panel._get(f"/plugins/plugin-{i}") for p in (101, 102, 103) for i in panel._array(f"/panels/panel-{p}/plugin-ids")}
         assert not {"clock", "tasklist"} & kind()
         note = json.loads(panel.note_file().read_text())
