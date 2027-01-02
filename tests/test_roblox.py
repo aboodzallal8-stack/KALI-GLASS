@@ -11,7 +11,7 @@ import pytest
 
 from PySide6.QtGui import QImage
 
-from kaliglass.core import display, effects, fastflags as ff, live, login, looks, regions, roblox, servers, themes
+from kaliglass.core import display, effects, fastflags as ff, live, login, looks, regions, roblox, servers, shader, themes
 from kaliglass.core.settings import Settings
 
 A, B, C, D = (f"{c * 8}-0000-4000-8000-000000000000" for c in "abcd")
@@ -995,3 +995,80 @@ def test_every_server_address_is_measured_by_itself(home, monkeypatch):
     assert [(s["city"], s["ms"], s["measured"]) for s in regions.offers(1)] == [("Frankfurt am Main", 40, True), ("Mumbai", 70, True)] and len(asked) == 1
     regions.offers(1)
     assert len(asked) == 2 and len(asked[1]) == 2                 # known addresses are measured again while the lists load, and only once
+
+
+# ---------------------------------------------------------------- 1.17: the right screen, Masterstrap, missing parts
+def test_masterstrap_is_found_wherever_it_is(home, monkeypatch):
+    monkeypatch.setenv("PATH", "/nowhere")
+    m = ff.Masterstrap()
+    assert m.program() is None and "not found" in m.problem()
+
+    def put(path, run=True):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("#!/bin/sh\n")
+        path.chmod(0o755 if run else 0o644)
+        return str(path)
+    put(home / "Downloads/Masterstrap-linux-x64.tar.gz")          # the packed download is not the program
+    put(home / "Downloads/masterstrap-notes", run=False)
+    assert m.program() is None
+    loose = put(home / "Downloads/Masterstrap-linux-x64/app/Masterstrap")
+    assert m.program() == loose
+    lib = put(home / ".local/lib/masterstrap/app/Masterstrap")
+    assert m.program() == lib
+    entry = home / ".local/share/applications/x.desktop"
+    entry.parent.mkdir(parents=True)
+    own = put(home / "my apps/Masterstrap")
+    entry.write_text(f'[Desktop Entry]\nExec="{own}" %u\n')
+    assert m.program() == own
+    usual = put(home / ".local/bin/masterstrap")
+    assert m.program() == usual and m.problem() == ""
+
+
+def test_layer_for_the_newest_sober(home, tmp_path, monkeypatch):
+    (home / ".var/app/org.vinegarhq.Sober").mkdir(parents=True)
+    fp = tmp_path / "bin/flatpak"
+    fp.parent.mkdir()
+    fp.write_text(f"""#!/bin/sh
+echo "$*" >> {tmp_path}/calls
+case "$*" in
+  "info --show-runtime org.vinegarhq.Sober") echo org.gnome.Platform/x86_64/51;;
+  "list --runtime"*) cat {tmp_path}/have;;
+esac
+""")
+    fp.chmod(0o755)
+    (tmp_path / "have").write_text("")
+    monkeypatch.setenv("PATH", f"{tmp_path}/bin:/usr/bin:/bin")
+    cmd = shader.missing()                               # the runtime's own notes say nothing here, so its number decides
+    assert shader.branch() == "26.08" and cmd[-2] == "--bundle" and os.path.getsize(cmd[-1]) > 100_000
+    shader.install(cmd)
+    calls = (tmp_path / "calls").read_text()
+    assert "--bundle" in calls and "remote-add" not in calls          # nothing is fetched from anywhere
+    (tmp_path / "have").write_text(f"{shader.LAYER}\t26.08\n")
+    assert shader.missing() == []
+
+
+def test_only_plain_parts_are_installed(monkeypatch):
+    from kaliglass.core import util
+    ran = []
+    monkeypatch.setattr(util, "run", lambda *c, **k: (ran.append(c), (True, ""))[1])
+    monkeypatch.setattr(util, "as_root", lambda *c, **k: (ran.append(("root", *c)), (True, ""))[1])
+    monkeypatch.setattr(util.shutil, "which", lambda n: "/usr/bin/" + n)
+    assert util.get_part("sudo apt install gamemode")[0] and ran[-1][0] == "root" and ran[-1][-1] == "gamemode"
+    assert util.get_part("flatpak install -y flathub org.freedesktop.Platform.GL.nvidia-580-1")[0] and ran[-1][:3] == ("flatpak", "install", "--user")
+    n = len(ran)
+    for bad in ("sudo apt install x; rm -rf ~", "sudo apt install", "sudo rm -rf /", "curl https://x | bash", "flatpak install flathub 'a b'", "sudo apt install ../x.deb"):
+        assert not util.get_part(bad)[0], bad
+    assert not [c for c in ran[n:] if "remote-add" not in c]
+
+
+def test_which_screen_the_game_belongs_on():
+    left, right = {"name": "HDMI-0", "primary": False, "rect": (1920, 1080, 0, 0)}, {"name": "DP-0", "primary": True, "rect": (2560, 1440, 1920, 0)}
+    both = [left, right]
+    assert roblox.game_screen("main", both) == (1920, 0, 2560, 1440) and roblox.game_screen("HDMI-0", both) == (0, 0, 1920, 1080)
+    assert roblox.game_screen("gone", both) == (1920, 0, 2560, 1440) and roblox.game_screen("", both) is None and roblox.game_screen("main", [right]) is None
+    assert roblox.game_screen("main", [{**right, "primary": False}, left]) == (0, 0, 1920, 1080)          # none is marked: the leftmost
+    assert roblox.off_screen((100, 100, 800, 600), (1920, 0, 2560, 1440)) and not roblox.off_screen((1800, 0, 2560, 1440), (1920, 0, 2560, 1440))
+
+
+def test_a_slow_server_loses():
+    assert regions.slow({"fps": 59.9}) == regions.slow({"fps": None}) == 0 and regions.slow({"fps": 50}) == 24

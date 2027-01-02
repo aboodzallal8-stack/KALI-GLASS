@@ -7,6 +7,8 @@ T = lambda s: s
 SOBER = "org.vinegarhq.Sober"
 LAYER = "org.freedesktop.Platform.VulkanLayer.vkBasalt"
 MARK = "# made by KALI GLASS"
+BUNDLED = ("26.08",)              # Flathub stops at 25.08, so this one is built from the same source by packaging/vkbasalt/build.sh and comes with the app
+GNOME = {"47": "24.08", "48": "24.08", "49": "25.08", "50": "25.08", "51": "26.08"}          # which freedesktop version each GNOME one stands on
 STEPS = 25                      # points along each side of the colour table
 STYLES = {"vivid": T("Vivid"), "sunset": T("Sunset"), "cold": T("Cold"), "night": T("Night"), "cinema": T("Cinema"), "soft": T("Soft"), "bright": T("Bright")}
 
@@ -128,7 +130,8 @@ def branch():
         found = re.findall(r"\b\d\d\.\d\d\b", " ".join(re.findall(r"^versions?=(.*)$", m[1], re.M))) if m else []
         if found:
             return max(found)
-    return ""
+    m = re.match(r"org\.gnome\.Platform/[^/]*/(\d+)", system) if ok else None
+    return GNOME.get(m[1], "") if m else ""
 
 
 def missing():
@@ -141,11 +144,14 @@ def missing():
     ok, rows = run("flatpak", "list", "--runtime", "--columns=application,branch")
     if ok and any(r.split() == [LAYER, want] for r in rows.splitlines()):
         return []
+    if want in BUNDLED:
+        return ["flatpak", "install", "--user", "-y", "--noninteractive", "--bundle", str(ASSETS / f"vkBasalt-{want}.flatpak")]
     return ["flatpak", "install", "--user", "-y", "--noninteractive", "flathub", f"{LAYER}//{want}"]          # in your own folder no password is needed, and Sober finds it there too
 
 
 def install(cmd):
-    run("flatpak", "remote-add", "--user", "--if-not-exists", "flathub", "https://dl.flathub.org/repo/flathub.flatpakrepo", timeout=60)
+    if "--bundle" not in cmd:
+        run("flatpak", "remote-add", "--user", "--if-not-exists", "flathub", "https://dl.flathub.org/repo/flathub.flatpakrepo", timeout=60)
     ok, why = run(*cmd, timeout=600)
     if not ok:
         raise OSError(why)
@@ -156,7 +162,7 @@ def trouble():
     from .fastflags import SoberTarget
     try:
         if missing():
-            return T("One free part is missing. It comes from Flathub, where Sober comes from.")
+            return T("One free part is missing. Press the button and it is put in place.")
         tg = SoberTarget()
         if tg.option("use_opengl", False) or tg.read().get("FFlagDebugGraphicsPreferOpenGL") is True:
             return T("Roblox is set to OpenGL, and this needs Vulkan. Turn OpenGL off under Speed and full screen, or take its flag out.")

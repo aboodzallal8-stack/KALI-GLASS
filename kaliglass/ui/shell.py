@@ -905,8 +905,8 @@ class Shell:
     def fill_screen(self, everything):
         """Full screen for a Roblox window that just appeared, whichever program opened it."""
         now = {w["id"] for w in everything if roblox.is_game(w)}
-        if now - self.games and Settings()["roblox_fullscreen"]:
-            later(self.app, roblox.fullscreen_when_open, lambda *_: None)
+        if now - self.games:
+            later(self.app, roblox.fullscreen_when_open, lambda *_: None)          # does nothing when both of its settings are off
         self.games = now
 
     def renew(self):

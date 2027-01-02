@@ -68,17 +68,44 @@ def idle_watch(stop, tell, step=5):
         x.close()
 
 
-def fullscreen_when_open(seconds=150):
-    """Keep each window Roblox opens full screen while it starts up: the game's engine can put it back into a window after the first
+def game_screen(choice, screens_=None):
+    """(x, y, w, h) of the screen the game belongs on, or None when there is only one screen or the choice is to leave it alone."""
+    from .display import screens
+    on = [s for s in (screens()[0] if screens_ is None else screens_) if s["rect"]] if choice else []
+    if len(on) < 2:
+        return None
+    s = next((s for s in on if s["name"] == choice), None) or next((s for s in on if s["primary"]), None) or min(on, key=lambda s: s["rect"][2:])
+    w, h, x, y = s["rect"]
+    return x, y, w, h
+
+
+def off_screen(r, want):
+    """True when the middle of a window is not on the wanted screen."""
+    x, y = r[0] + r[2] // 2, r[1] + r[3] // 2
+    return not (want[0] <= x < want[0] + want[2] and want[1] <= y < want[1] + want[3])
+
+
+def fullscreen_when_open(seconds=150, want=None):
+    """Keep each window Roblox opens on its screen and full screen while it starts up: the game's engine can put it back into a window after the first
     request. The moment F11 is pressed the choice is the player's and nothing is asked again."""
+    from .settings import Settings
     from .x11 import X
+    s = Settings()
+    full, want = s["roblox_fullscreen"], want or game_screen(s["game_screen"])
+    if not full and not want:
+        return False
     data_dir().mkdir(parents=True, exist_ok=True)
     with open(data_dir() / "fullscreen.lock", "w") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             return False                     # the glass shell or another start is at it already
-        x, end, since, asked, last = X(), time.time() + seconds, {}, {}, 0
+        try:
+            x = X()
+        except OSError as e:
+            log.info("game window: %s", e)
+            return False
+        end, since, asked, last, moved, home_ = time.time() + seconds, {}, {}, 0, {}, set()
         try:
             while time.time() < end:
                 time.sleep(.02)              # short enough to catch a key press
@@ -91,7 +118,19 @@ def fullscreen_when_open(seconds=150):
                     i = w["id"]
                     if i not in since:
                         since[i], end = now, min(end, now + 45)
-                    if not w["fullscreen"] and now - since[i] > 1.5 and asked.get(i, (0, 0))[0] < 8 and now - asked.get(i, (0, 0))[1] > 1.2:
+                    r = x.rect(i) if want and i not in home_ else None
+                    if r and r[2] > 200 and now - since[i] > .8:          # a smaller one is only the start picture
+                        if not off_screen(r, want):
+                            home_.add(i)                       # from here on it may be dragged anywhere
+                        elif moved.get(i, (0, 0))[0] < 5 and now - moved.get(i, (0, 0))[1] > 1:
+                            moved[i] = moved.get(i, (0, 0))[0] + 1, now
+                            x.move(i, want[0] + max(0, (want[2] - r[2]) // 2), want[1] + max(0, (want[3] - r[3]) // 2))
+                            if w["maximized"] and not full:
+                                time.sleep(.2)
+                                x.maximize(i)
+                            asked.pop(i, None)
+                            continue
+                    if full and not w["fullscreen"] and now - since[i] > 1.5 and asked.get(i, (0, 0))[0] < 8 and now - asked.get(i, (0, 0))[1] > 1.2:
                         asked[i] = asked.get(i, (0, 0))[0] + 1, now
                         x.activate(i)
                         x.fullscreen(i)

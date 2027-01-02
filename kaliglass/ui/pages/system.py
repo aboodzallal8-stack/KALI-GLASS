@@ -8,7 +8,7 @@ from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QAbstractItemView, QFontComboBox, QGridLayout, QHeaderView, QTableWidget, QTableWidgetItem, QWidget, QHBoxLayout
 
 from ... import __version__
-from ...core import effects, fastflags, perf, services
+from ...core import effects, fastflags, perf, roblox, services, shader, util
 from ...core.desktop import session_type
 from ..glass import (Combo, Glass, Meter, Page, Preview, SliderRow, Spin, State, Toggle, Trace, _Arrow, _QuietWheel, button, column, confirm, empty,
                      label, later, row)
@@ -501,6 +501,9 @@ class CompatPage(Page):
     title, lead = "Compatibility", "What works on this computer, checked just now."
 
     def build(self):
+        self.all_b = button(t("Install everything missing"), lambda: self.install([i[3] for i in self.items if i[3] and not i[3].startswith("curl")]), "import", "main")
+        self.all_b.hide()
+        self.top.addWidget(self.all_b)
         self.top.addWidget(button(t("Copy report"), self.report, "copy"))
         self.card = Glass(gap=11)
         self.body.addWidget(self.card)
@@ -523,7 +526,23 @@ class CompatPage(Page):
         out.append((t("Power profiles"), "yes" if prof[1] else "no", t(prof[2]), "" if prof[1] else "sudo apt install power-profiles-daemon"))
         sober = fastflags.SoberTarget().problem()
         missing = "not installed" in sober
+        have = lambda p: bool(perf.shutil.which(p))
+        if not have("flatpak"):
+            out.append(("flatpak", "no", t("Sober comes through flatpak."), "sudo apt install flatpak"))
         out.append((t("Roblox through Sober"), "yes" if not sober else "no" if missing else "partly", t(sober), "flatpak install flathub org.vinegarhq.Sober" if missing else ""))
+        if not missing:
+            try:
+                cmd, why = shader.missing(), ""
+            except (OSError, ValueError) as e:
+                cmd, why = [], t(str(e))
+            out.append((t("Glass and light inside Roblox"), "no" if cmd or why else "yes", why or (t("One free part is missing. Press the button and it is put in place.") if cmd else t("Ready. Switch it on under Roblox, Looks.")), util.shlex.join(cmd)))
+            card = roblox.driver_match()
+            if card:
+                out.append((t("Graphics driver inside Sober"), card[0], t(card[1]), card[2]))
+        out.append(("GameMode", "yes" if have("gamemoded") else "no", t("Gives the game more processor time while it runs."), "" if have("gamemoded") else "sudo apt install gamemode"))
+        out.append((t("Messages on the desktop"), "yes" if have("notify-send") else "no", t("The server finder talks to you through them."), "" if have("notify-send") else "sudo apt install libnotify-bin"))
+        ms = fastflags.Masterstrap().program()
+        out.append(("Masterstrap", "yes" if ms else "no", "\u200e" + ms if ms else t("Only needed when you want to open Roblox with it."), "" if ms else fastflags.MASTERSTRAP_GET))
         return out
 
     def show_items(self, items, err):
@@ -535,13 +554,37 @@ class CompatPage(Page):
         for name, state, why, cmd in items:
             s = State(state, words[state])
             s.setFixedWidth(130)
-            texts = [label(name, "name")] + ([label(("\u200f" if lang() == "ar" else "") + why, "sub")] if why else []) + ([label(cmd, "mono")] if cmd else [])
+            texts = [label(name, "name")] + ([label(("\u200f" if lang() == "ar" else "") + why, "sub")] if why else []) + ([label(cmd, "mono", True)] if cmd and "--bundle" not in cmd else [])
             c = column(*texts)
             r = row(s, c, gap=12)
             r.setStretch(1, 1)
             if cmd:
-                r.addWidget(button(t("Copy command"), lambda cmd=cmd: self.ctx.copy(cmd), "copy"))
+                c.addLayout(row(button(t("Install"), lambda cmd=cmd: self.install([cmd]), "import", "main"), *([] if "--bundle" in cmd else [button(t("Copy command"), lambda cmd=cmd: self.ctx.copy(cmd), "copy")]), None))
             self.card.add(r)
+        self.all_b.setVisible(sum(bool(i[3]) and not i[3].startswith("curl") for i in items) > 1)
+
+    def install(self, commands):
+        """One after the other; what cannot be installed is named, and the rest goes on."""
+        if not confirm(self, t("Install this?"), "\n".join("\u200e" + (c if "--bundle" not in c else t("Glass and light inside Roblox")) for c in commands), t("Install")):
+            return
+        if commands[0].startswith("curl"):          # another team's installer: in a window where it can be read
+            return None if util.in_terminal(commands[0]) else self.ctx.copy(commands[0])
+        empty(self.card.box)
+        self.all_b.hide()
+        self.card.add(State("info", t("Installing. A password window can appear. This can take some minutes."), wrap=True))
+
+        def go():
+            bad = []
+            for c in sorted(commands, key=lambda c: "apt install flatpak" not in c):          # the others may need it
+                ok, why = util.get_part(c)
+                if not ok:
+                    bad.append(why.strip().splitlines()[-1][:160] if why.strip() else c)
+            return bad
+
+        def done(bad, err):
+            self.ctx.toast(t("Could not install it: {}", str(err or "; ".join(bad))) if err or bad else t("Installed"), "no" if err or bad else "yes")
+            self.entered()
+        later(self, go, done)
 
     def report(self):
         lines = [f"KALI GLASS {__version__}, Python {platform.python_version()}, PySide6 {PySide6.__version__}, Linux {platform.release()}"]

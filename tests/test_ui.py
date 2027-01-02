@@ -91,7 +91,7 @@ def test_no_english_left_in_arabic(make):
     import re
     w = make("ar")
     bad = []
-    skip = re.compile(r"Catalog Avatar Creator|Brookhaven|KALI GLASS|Sober|Linux|\d|FFlag|JSON|picom|XFCE|sudo|flatpak|English|[/_]|D?FInt|PID|–")
+    skip = re.compile(r"Catalog Avatar Creator|GameMode|Masterstrap|Brookhaven|KALI GLASS|Sober|Linux|\d|FFlag|JSON|picom|XFCE|sudo|flatpak|English|[/_]|D?FInt|PID|–")
     for k in KEYS:
         p = w.open(k)
         pump(seconds=.2)

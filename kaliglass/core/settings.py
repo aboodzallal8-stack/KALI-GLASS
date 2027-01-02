@@ -28,6 +28,7 @@ DEFAULTS = {
     "window": [1240, 800],
     "auto_update": True,
     "roblox_fullscreen": True,
+    "game_screen": "main",     # main, the name of a screen, or empty to leave the game where it opens
     "roblox_power": True,
     "idle_warning": True,      # say so before Roblox closes the game because nobody plays
     "finder": True,            # look for a better server when the ping is high

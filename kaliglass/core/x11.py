@@ -87,7 +87,7 @@ class X:
             title = self.prop(w, "_NET_WM_NAME") or self.prop(w, "WM_NAME") or b""
             out.append({"id": w, "type": kind, "cls": [c for c in cls if c], "title": title.decode("utf-8", "replace") if isinstance(title, bytes) else "",
                         "pid": (self.prop(w, "_NET_WM_PID") or [0])[0], "active": w == active, "hidden": "_NET_WM_STATE_HIDDEN" in state,
-                        "skip": "_NET_WM_STATE_SKIP_TASKBAR" in state, "fullscreen": "_NET_WM_STATE_FULLSCREEN" in state})
+                        "skip": "_NET_WM_STATE_SKIP_TASKBAR" in state, "fullscreen": "_NET_WM_STATE_FULLSCREEN" in state, "maximized": "_NET_WM_STATE_MAXIMIZED_VERT" in state})
         return out
 
     def idle(self):
@@ -124,6 +124,15 @@ class X:
 
     def fullscreen(self, win, on=True):
         self._tell(win, "_NET_WM_STATE", int(on), self.atom("_NET_WM_STATE_FULLSCREEN"), 0, 2)
+
+    def move(self, win, x, y):
+        """Put a window on another spot. A full-screen or maximized one has to let go first, or it stays on its screen."""
+        self.fullscreen(win, False)
+        self._tell(win, "_NET_WM_STATE", 0, self.atom("_NET_WM_STATE_MAXIMIZED_VERT"), self.atom("_NET_WM_STATE_MAXIMIZED_HORZ"), 2)
+        self._tell(win, "_NET_MOVERESIZE_WINDOW", 1 | 1 << 8 | 1 << 9 | 2 << 12, x, y)
+
+    def maximize(self, win):
+        self._tell(win, "_NET_WM_STATE", 1, self.atom("_NET_WM_STATE_MAXIMIZED_VERT"), self.atom("_NET_WM_STATE_MAXIMIZED_HORZ"), 2)
 
     def above(self, win, on=True):
         self._tell(win, "_NET_WM_STATE", int(on), self.atom("_NET_WM_STATE_ABOVE"), 0, 2)

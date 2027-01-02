@@ -378,7 +378,7 @@ class Session:
         self.began = time.time()
         self.log = Log(self.began)
         self.sober.start(url)
-        if self.s["roblox_fullscreen"]:
+        if self.s["roblox_fullscreen"] or self.s["game_screen"]:
             threading.Thread(target=roblox.fullscreen_when_open, daemon=True).start()
 
     def wait_join(self, known=(), seconds=150, meanwhile=lambda: False, stuck=0):
@@ -426,7 +426,7 @@ class Session:
         return self.plan(url)[0]
 
     def plan(self, url):
-        """Links in the order to try them: the two best servers, then the link itself, which leaves the choice to Roblox."""
+        """Links in the order to try them: the four best servers, then the link itself, which leaves the choice to Roblox."""
         try:
             place = place_of(urllib.request.unquote(url))
         except ValueError:
@@ -440,7 +440,7 @@ class Session:
         if not rows:
             return [url]
         say(self.t("Nearest server with room: {}, {} ms", rows[0]["city"], rows[0]["ms"]))
-        return [*(link(place, s["id"]) for s in rows[:2]), url]
+        return [*(link(place, s["id"]) for s in rows[:4]), url]
 
     def pick(self, place, ms, tried, want, abroad=False):
         """The server to try next, or None when nothing better is known. `abroad`: the one now is not in the country that was asked for."""
@@ -548,7 +548,7 @@ class Session:
             if url and not chosen:                # a server someone picked: the run that watches must leave it alone
                 write_json(_wish(), {"time": time.time()})
             self.sober.start(self.ahead(url) if chosen else url)
-            if self.s["roblox_fullscreen"]:
+            if self.s["roblox_fullscreen"] or self.s["game_screen"]:
                 roblox.fullscreen_when_open(20)
             return
         try:

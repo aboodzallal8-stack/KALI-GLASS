@@ -6,6 +6,7 @@ import base64
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import time
@@ -15,9 +16,10 @@ from pathlib import Path
 import psutil
 
 from . import shader
-from .util import ASSETS, config_home, data_dir, home, log, run, slug, write_atomic, write_json
+from .util import ASSETS, config_home, data_dir, data_home, home, log, run, slug, write_atomic, write_json
 
 T = lambda s: s
+MASTERSTRAP_GET = "curl -fsSL https://dl.masterstrap.org/linux/install.sh | bash"          # the command its own page gives
 FLAG_NAME = re.compile(r"(?:D|S)?F(?:Flag|Int|String|Log)[A-Za-z0-9_]{2,120}")
 LIVE_URL = "https://clientsettingscdn.roblox.com/v2/settings/secured-settings/PCDesktopClient"
 SOBER = "org.vinegarhq.Sober"
@@ -304,7 +306,7 @@ class SoberTarget:
 
 
 class MocktailTarget(SoberTarget):
-    """The runtime Masterstrap uses on Linux. Its flags are a plain JSON file with text values."""
+    """Another way to run Roblox, which Masterstrap used until version 3.3.8. Its flags are a plain JSON file with text values."""
     id, label, flatpak = "mocktail", "Mocktail", "space.bigrat.mocktail"
 
     @property
@@ -316,7 +318,7 @@ class MocktailTarget(SoberTarget):
         native = shutil.which("mocktail") or (config_home() / "mocktail").is_dir()
         if self.path.parent.is_dir() or (home() / ".var/app" / self.flatpak).is_dir() or native:
             return ""
-        return T("Mocktail, which Masterstrap uses to run Roblox, is not installed.")
+        return T("Mocktail is not installed. Masterstrap does not need it any more: it runs Roblox through Sober now.")
 
     def read(self):
         if not self.path.exists():
@@ -357,8 +359,26 @@ class Masterstrap(SoberTarget):
 
     @staticmethod
     def program():
-        own = home() / ".local/bin/masterstrap"
-        return shutil.which("masterstrap") or (str(own) if own.is_file() else None)
+        """Where its installer puts it, what its menu entry starts, or an unpacked download. None when it is nowhere."""
+        runs = lambda p: p.is_file() and os.access(p, os.X_OK)
+        for name in ("masterstrap", "Masterstrap"):
+            if found := shutil.which(name):
+                return found
+        spots = [home() / ".local/bin/masterstrap"]
+        for d in (data_home() / "applications", Path("/usr/local/share/applications"), Path("/usr/share/applications"), home() / "Desktop"):
+            for f in d.glob("*.desktop") if d.is_dir() else ():
+                try:
+                    m = re.search(r"^Exec=(.+)$", f.read_text("utf-8", "replace"), re.M)
+                    first = shlex.split(m[1])[0] if m else ""
+                except (OSError, ValueError, IndexError):
+                    continue
+                if "masterstrap" in Path(first).name.lower():
+                    spots.append(Path(first))
+        spots += [home() / ".local/lib/masterstrap/app/Masterstrap", Path("/opt/masterstrap/Masterstrap")]
+        for d in (home() / "Downloads", home() / "Desktop", home(), home() / "Applications"):
+            if d.is_dir():
+                spots += [*sorted(d.glob("[Mm]asterstrap*")), *sorted(d.glob("[Mm]asterstrap*/Masterstrap")), *sorted(d.glob("[Mm]asterstrap*/*/Masterstrap"))]
+        return next((str(p) for p in spots if runs(p) and p.suffix.lower() not in (".sh", ".gz", ".zip", ".png")), None)
 
     def problem(self):
         return "" if self.program() else T("Masterstrap was not found on this computer.")

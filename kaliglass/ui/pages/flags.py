@@ -12,7 +12,7 @@ from PySide6.QtGui import QColor, QFontDatabase, QIcon, QImage, QPainter, QDeskt
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QGridLayout, QHeaderView, QLabel, QLineEdit, QListView, QPlainTextEdit,
                                QTableWidget, QTableWidgetItem, QTextEdit, QWidget)
 
-from ...core import backup, checkup, fastflags as ff, library, looks, market, net, regions, roblox, servers, shader, shellctl, sky
+from ...core import backup, checkup, display, fastflags as ff, library, looks, market, net, regions, roblox, servers, shader, shellctl, sky, util
 from ...core.util import slug, write_json
 from ..glass import (line, Combo, D, Glass, Page, SliderRow, Spin, State, Swatch, Tabs, Toggle, alpha, button, column, confirm, empty, label, later, row)
 from .. import scene
@@ -248,7 +248,7 @@ class FlagsPage(Page):
         self.cities, self.me, self.shop_asked, self.layer = [], None, False, []
         # target bar
         bar = Glass(gap=10)
-        self.pick = Combo([("sober", t("Sober (Roblox on Linux)")), ("mocktail", t("Mocktail (used by Masterstrap)")), ("file", t("A ClientAppSettings.json file"))], self.target.id)
+        self.pick = Combo([("sober", t("Sober (Roblox on Linux)")), ("mocktail", "Mocktail"), ("file", t("A ClientAppSettings.json file"))], self.target.id)
         self.pick.setAccessibleName(t("Apply to"))
         self.pick.setMinimumContentsLength(24)
         self.pick.activated.connect(self.switch_target)
@@ -442,7 +442,8 @@ class FlagsPage(Page):
         self.opens.activated.connect(self.open_with)
         self.opens_state = State("info", "", wrap=True)
         self.opens_copy = button(t("Copy my flags"), lambda: self.ctx.copy(json.dumps(self.draft, indent=4)), "copy")
-        col.addWidget(Glass(gap=8).add(line(t("Roblox opens with"), self.opens), row(self.opens_state, self.opens_copy)))
+        self.opens_get = button(t("Install it"), self.get_runner, "import", "main")
+        col.addWidget(Glass(gap=8).add(line(t("Roblox opens with"), self.opens), row(self.opens_state, self.opens_copy, self.opens_get)))
         self.easy_b, pair = {}, []
         for key, preset_, _, ico, name, about in EASY:
             g = Glass(gap=8)
@@ -477,11 +478,18 @@ class FlagsPage(Page):
     def show_runner(self):
         k = self.ctx.settings["runner"]
         gone = {"sober": ff.SoberTarget, "masterstrap": ff.Masterstrap, "mocktail": ff.MocktailTarget}[k]().problem()
-        self.opens_copy.setVisible(k == "masterstrap")
+        self.opens_copy.setVisible(k == "masterstrap" and not gone)
+        self.opens_get.setVisible(bool(gone) and k == "masterstrap")
         self.opens_state.put("warn" if gone or k != "sober" else "yes", t(gone) + " " + t("Until then Sober opens it.") if gone and k != "sober" else t(gone) if gone else {
             "sober": t("The safest. Roblox reads 18 flags here and leaves out all others."),
             "masterstrap": t("Uses the flag list inside Masterstrap, so copy your set and paste it there once. By its own description Masterstrap also puts flags into the running game, which would explain why others work with it. Roblox does not allow that and can ban an account for it, so this is your decision. The best server is handed to it as a link."),
             "mocktail": t("Hands Roblox every flag of your set at the start, also those that are not on its allowlist. Roblox does not support that, so it can stop working or cost an account; this is your decision.")}[k])
+
+    def get_runner(self):
+        """Its own installer, in a window of its own, so everything it does can be read."""
+        if confirm(self, t("Install Masterstrap?"), t("It is another team's program. This opens a terminal with the command from its own page. When it is done, come back here.") + "\n\n\u200e" + ff.MASTERSTRAP_GET, t("Install")):
+            if not util.in_terminal(ff.MASTERSTRAP_GET):
+                self.ctx.copy(ff.MASTERSTRAP_GET)
 
     def easy_flags(self, preset):
         return next((p["flags"] for p in ff.presets() if p["builtin"] and p["id"] == preset), {})
@@ -810,6 +818,8 @@ class FlagsPage(Page):
             n = t("Players: {} of {}", s["playing"], s["maxPlayers"]) if s["playing"] is not None else t("Players: not known")
             if s["measured"]:
                 n += "  " + (t("Loses packets") if s["lost"] > 1 else t("Ping jumps by {} ms", s["jumps"]) if s["jumps"] > 8 else t("Steady"))
+            if s.get("fps"):
+                n += "  " + (t("Server speed: full") if s["fps"] >= 58 else t("Server speed: {} of 60", round(s["fps"])))
             if s["age"] is not None:
                 n += "  " + (t("Open for {} min", s["age"]) if s["age"] < 120 else t("Open for {} hours", s["age"] // 60))
             r = row(column(label(f"{s['city']}  \u200e{'' if s['measured'] else '~'}{s['ms']} ms", "name"), label(n, "sub")), button(t("Join"), lambda j=s["id"]: self.closed() and self.launch(servers.link(self.place, j))), gap=14)
@@ -950,7 +960,7 @@ class FlagsPage(Page):
         later(self, lambda: (shader.missing(), shader.trouble(), shader.drew()), done)
 
     def add_layer(self):
-        if confirm(self, t("Install the shader layer?"), " ".join(self.layer), t("Install")):
+        if "--bundle" in self.layer or confirm(self, t("Install the shader layer?"), " ".join(self.layer), t("Install")):          # the one that comes with the app needs no question
             self.light_b.setEnabled(False)
             self.light_s.put("info", t("Installing"))
             later(self, lambda: shader.install(self.layer), lambda _, err: (self.ctx.toast(t("Could not install it: {}", str(err)[-200:]), "no") if err else None, self.ask_layer()))
@@ -1099,7 +1109,12 @@ class FlagsPage(Page):
         auto = Toggle(s["roblox_fullscreen"])
         auto.clicked.connect(lambda on: s.put("roblox_fullscreen", on))
         now = button(t("Switch now"), self.fullscreen, "expand")
+        names = [x["name"] for x in display.screens()[0] if x["rect"]]
+        where = Combo([("main", t("The main screen")), *((n, n) for n in names), ("", t("Leave it where it opens"))], s["game_screen"] if s["game_screen"] in ("main", "", *names) else "main")
+        where.setAccessibleName(t("Screen for the game"))
+        where.activated.connect(lambda *_: s.put("game_screen", where.currentData()))
         full.add(label(t("Full screen"), "head"), line(t("Open Roblox in full screen"), auto, t("Whichever way Roblox opens, also from Masterstrap, while the glass shell is on. It stays full screen until you press F11.")),
+                 line(t("Screen for the game"), where, t("With two monitors, a game that opens on the wrong one is moved over by itself, whichever launcher opened it. Works while the glass shell is on, or when the game is started from here.")),
                  line(t("Full screen while playing"), now, t("Inside Roblox you can also press F11. The switch in Roblox's own menu does nothing on Linux.")))
         self.speed, self.mine = Glass(gap=10), Glass(gap=10)
         col = column(full, self.speed, self.mine, gap=12)

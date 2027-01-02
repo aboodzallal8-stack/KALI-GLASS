@@ -150,5 +150,36 @@ if sudo {shlex.join(cmd)}; then echo done > {shlex.quote(str(said))}; else echo 
         shutil.rmtree(d, ignore_errors=True)
 
 
+def get_part(command, timeout=1200):
+    """Install one missing part from the command shown for it. Only apt and flatpak commands, and only plain names."""
+    words = shlex.split(command)
+    names = [w for w in words if not w.startswith("-")]
+    if names[:3] == ["sudo", "apt", "install"] and all(re.fullmatch(r"[a-z0-9][a-z0-9.+-]+", n) for n in names[3:]) and names[3:]:
+        return as_root("env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", *names[3:], timeout=timeout)
+    if names[:2] == ["flatpak", "install"]:
+        if not shutil.which("flatpak"):
+            return False, "flatpak is not installed"
+        if "--bundle" in words:
+            return run(*words, timeout=timeout)
+        ok, why = run("flatpak", "remote-add", "--user", "--if-not-exists", "flathub", "https://dl.flathub.org/repo/flathub.flatpakrepo", timeout=60)
+        refs = [n for n in names[2:] if n != "flathub"]
+        if ok and refs and all(re.fullmatch(r"[\w.-]+(//[\w.-]+)?", n) for n in refs):
+            return run("flatpak", "install", "--user", "-y", "--noninteractive", "flathub", *refs, timeout=timeout)          # your own folder needs no password
+        return False, why or command
+    return False, command
+
+
+def in_terminal(command):
+    """Run a command in a window where everything it does can be read."""
+    term = next((x for x in TERMINALS if shutil.which(x[0])), None)
+    if not term:
+        return False
+    step = Path(tempfile.mkdtemp(prefix="kali-glass-")) / "step.sh"
+    step.write_text(f"#!/bin/bash\n{command}\necho; read -rp 'Press Enter to close this window. '\nrm -rf {shlex.quote(str(step.parent))}\n")
+    step.chmod(0o700)
+    subprocess.Popen([*term, str(step)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    return True
+
+
 def slug(name: str) -> str:
     return re.sub(r"[^\w]+", "-", name, flags=re.UNICODE).strip("-_").lower() or "untitled"

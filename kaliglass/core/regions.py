@@ -196,6 +196,11 @@ def rough(s):
     return s["jumps"] + 12 * max(0, s["lost"] - 1)
 
 
+def slow(s):
+    """Milliseconds for a server that does not keep up its 60 steps a second: everything in the map then answers late, whatever the ping."""
+    return 0 if not s.get("fps") else max(0, round((58 - s["fps"]) * 3))
+
+
 def _listed(place, emptiest):
     from . import servers
     try:
@@ -248,13 +253,13 @@ def offers(place, few=False, land=""):
         if ms is None and guessed is None:
             continue
         out.append({"id": i, "city": city, "country": str(s.get("country") or "")[:40], "ip": str(s["ip_address"]), "ms": guessed if ms is None else ms, "measured": ms is not None, "jumps": k.get("jumps", 0), "lost": k.get("lost", 0),
-                    "playing": row.get("playing"), "maxPlayers": row.get("maxPlayers"), "age": minutes(s.get("first_seen"))})
+                    "playing": row.get("playing"), "maxPlayers": row.get("maxPlayers"), "age": minutes(s.get("first_seen")), "fps": row.get("fps")})
     if not out:
         return out
     top = min(s["ms"] for s in out)
 
     def key(s):
         """A server that surely has room beats a slightly nearer one that may be full."""
-        ms, young = s["ms"] + risk(s) + rough(s), 9999 if s["age"] is None else s["age"]          # a young server is surely still there and seldom full
+        ms, young = s["ms"] + risk(s) + rough(s) + slow(s), 9999 if s["age"] is None else s["age"]          # a young server is surely still there and seldom full
         return (ms > top + 25, s["playing"] if s["playing"] is not None else 99, ms, young) if few else (ms, -(s["playing"] or 0), young)
     return sorted(out, key=key)
