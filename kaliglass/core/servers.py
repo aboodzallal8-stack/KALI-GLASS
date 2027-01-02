@@ -186,9 +186,10 @@ def goal(wanted):
 
 def quality(ip):
     """(median round trip in ms, how much it jumps in ms, packets lost of ten), or None when the server does not answer."""
+    ip = regions.door(ip)
     got = route.burst([ip])
     if got is not None:
-        return got.get(ip)
+        return got.get(ip) or (route.knock(ip) if ip.startswith("128.116.") else None)
     times = [float(v) for v in re.findall(r"time=([\d.]+)", run("ping", "-n", "-c", "10", "-i", "0.2", "-W", "1", ip, timeout=8)[1])]
     if not times:
         return None
@@ -572,6 +573,7 @@ class Session:
         if self.s["idle_warning"]:
             threading.Thread(target=roblox.idle_watch, args=(over, lambda n: say(self.t("You have not touched Roblox for a while. It closes the game in about {} min. Move or press a key in it.", n))), daemon=True).start()
         try:
+            told = ""
             plan, last, free = self.plan(url) if chosen else [url], None, free_choice(url) if url else self.s["finder_every"]
             for to in plan:                      # a server can fill up or close on the way; then the next one
                 self.launch(to)
@@ -600,8 +602,9 @@ class Session:
                         free = False
                     elif self.s["finder"] and free:
                         j = self.find(j) or j
-                    elif self.s["finder"] and (words := self.distance(j[2])[1]):
+                    elif self.s["finder"] and (words := self.distance(j[2])[1]) and words != told:          # a game's lobby and its rooms often stand in one place
                         say(words)
+                        told = words
                     played(j[1], seen().get(j[0], [None])[0])
                     self.next = time.time() + AGAIN
                     self.note_playing(j, seen().get(j[0], [None])[0])

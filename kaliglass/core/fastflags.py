@@ -381,6 +381,13 @@ class Masterstrap(SoberTarget):
                 spots += [*sorted(d.glob("[Mm]asterstrap*")), *sorted(d.glob("[Mm]asterstrap*/Masterstrap")), *sorted(d.glob("[Mm]asterstrap*/*/Masterstrap"))]
         return next((str(p) for p in spots if runs(p) and p.suffix.lower() not in (".sh", ".gz", ".zip", ".png")), None)
 
+    @classmethod
+    def fetch(cls):
+        """Its own installer. What it says is kept for the message when it fails."""
+        ok, said = run("bash", "-c", "set -o pipefail; " + MASTERSTRAP_GET, timeout=900)
+        if not ok or not cls.program():
+            raise OSError(said or T("Masterstrap was not found on this computer."))
+
     @staticmethod
     def unpack(path):
         """A downloaded Masterstrap-linux-x64.tar.gz, put where its own installer puts it."""

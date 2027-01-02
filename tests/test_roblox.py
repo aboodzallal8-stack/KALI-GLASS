@@ -43,9 +43,14 @@ def test_log_and_rank(home):
     assert servers.goal(0) == 75 and servers.goal(120) == 120
 
 
+SCAN, KNOCK = regions.scan, servers.route.knock          # the real ones; the tests that do not ask for them must stay off the network
+
+
 @pytest.fixture(autouse=True)
 def no_real_ping(monkeypatch):
-    monkeypatch.setattr(servers.route, "burst", lambda ips: None)
+    monkeypatch.setattr(servers.route, "burst", lambda ips, count=12: None)
+    monkeypatch.setattr(servers.route, "knock", lambda host, port=443, count=5: None)
+    monkeypatch.setattr(regions, "scan", lambda: None)
 
 
 @pytest.fixture
@@ -387,6 +392,7 @@ RIYADH = (24.7, 46.7)
 
 def globe_world(monkeypatch, pings, listed, region=()):
     """The web as it answered on 2026-12-31, with other names in it."""
+    pings = {**pings, **{regions.door(ip): ms for ip, ms in pings.items()}}          # the machine beside each server answers for it
     import math
     monkeypatch.setattr(servers, "where", lambda ip="": (*(math.radians(v) for v in RIYADH), "Riyadh"))
     monkeypatch.setattr(servers, "ping", lambda ip: pings.get(ip))
@@ -993,8 +999,33 @@ def test_every_server_address_is_measured_by_itself(home, monkeypatch):
     asked = []
     monkeypatch.setattr(regions.route, "burst", lambda ips: asked.append(list(ips)) or {ip: (40 if ip.startswith("128.116.44") else 70, 0, 0) for ip in ips})
     assert [(s["city"], s["ms"], s["measured"]) for s in regions.offers(1)] == [("Frankfurt am Main", 40, True), ("Mumbai", 70, True)] and len(asked) == 1
-    regions.offers(1)
-    assert len(asked) == 2 and len(asked[1]) == 2                 # known addresses are measured again while the lists load, and only once
+    assert all(ip.endswith(".3") for ip in asked[0])              # the machine beside the server is asked, since the server itself never answers
+
+
+def test_cities_are_measured_without_a_game(home, monkeypatch):
+    from kaliglass.core import route
+    monkeypatch.setattr(regions, "scan", SCAN)
+    monkeypatch.setattr(regions, "_scanned", [0.0])
+    monkeypatch.setattr(route, "burst", lambda ips, count=12: {"128.116.5.3": (30, 1, 0), "128.116.44.3": (20, 0, 0), "128.116.13.3": (28, 0, 0)})
+    asked = []
+    monkeypatch.setattr(route, "knock", lambda host, port=443, count=5: asked.append(host) or {"dynamodb.eu-south-1.amazonaws.com": (35, 0, 0), "128.116.31.3": (41, 0, 0)}.get(host))
+    regions.scan()
+    got = {c: k["ms"] for c, k in regions.known().items()}
+    assert got == {"Frankfurt am Main": 20, "Paris": 28, "Milan": 35, "London": 41}          # the nearer network of a city, Amazon's city, and one that stops ping
+    assert "128.116.5.3" not in asked
+    regions.scan()
+    assert len(asked) == len(set(asked))                          # not again within a quarter of an hour
+    assert regions.live() == [("Frankfurt am Main", 20), ("Paris", 28)]
+    assert servers.quality("128.116.44.33") == (20, 0, 0) and servers.quality("128.116.31.9") == (41, 0, 0) and regions.door("3.4.5.6") == "3.4.5.6"
+    assert {c["city"] for c in regions.shipped()} >= {*regions.DOORS, *regions.CLOUD}
+
+
+def test_knocking_on_a_door():
+    import socket
+    with socket.create_server(("127.0.0.1", 0)) as s:
+        ms, jumps, lost = KNOCK("127.0.0.1", s.getsockname()[1])
+        port = s.getsockname()[1]
+    assert ms < 50 and lost == 0 and KNOCK("127.0.0.1", port) is None
 
 
 # ---------------------------------------------------------------- 1.17: the right screen, Masterstrap, missing parts

@@ -43,8 +43,9 @@ float Spot(float2 p, float2 at, float size)
 // light falling through coloured glass
 float3 Behind(float2 uv)
 {
-    float t = Time * 0.00012;
+    float t = Time * 0.00032;
     float2 p = float2(uv.x * BUFFER_WIDTH / BUFFER_HEIGHT, uv.y);
+    p += 0.045 * float2(sin(p.y * 5.0 + t * 2.1) + 0.5 * sin(p.x * 9.0 - t * 2.9), cos(p.x * 4.0 - t * 1.7) + 0.5 * sin(p.y * 8.0 + t * 2.3));          // it flows
     float3 c = float3(0.80, 0.87, 0.97);
     c = lerp(c, float3(0.52, 0.74, 1.00), Spot(p, float2(0.15 + 0.08 * sin(t), 0.12), 0.55));
     c = lerp(c, float3(0.77, 0.64, 1.00), Spot(p, float2(1.05, 0.28 + 0.08 * cos(t * 0.8)), 0.50));
@@ -52,6 +53,10 @@ float3 Behind(float2 uv)
     c = lerp(c, float3(1.00, 0.72, 0.86), Spot(p, float2(1.15 + 0.08 * sin(t * 0.9), 0.95), 0.50));
     float s = p.x * 0.8 + p.y;                       // two soft reflections across the sheet
     c += 0.10 * (exp(-pow((s - 0.62) * 9.0, 2.0)) + 0.6 * exp(-pow((s - 1.34) * 14.0, 2.0)));
+    float ripple = sin(p.x * 13.0 + 2.2 * sin(p.y * 7.0 + t * 2.4) + t * 1.6) * sin(p.y * 15.0 + 2.2 * sin(p.x * 6.0 - t * 2.0));          // light as on the floor of a pool
+    c += 0.10 * POWER * pow(saturate(1.0 - abs(ripple) * 1.6), 3.0);
+    float pass_ = s - frac(Time * 0.00009) * 4.5 + 0.8;          // every eleven seconds one reflection crosses the whole page
+    c += 0.22 * exp(-pass_ * pass_ * 60.0);
     return saturate(c);
 }
 
@@ -73,7 +78,10 @@ float4 Glass(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     float3 sheet = lerp(1.0, Behind(uv), 0.35 + 0.65 * POWER);
     if (low > 0.995)          // pictures stand on the glass: light above and left of them, a soft shadow below
     {
-        sheet += (0.5 * Big(uv, float2(0.0, 1.0)) + 0.35 * Big(uv, float2(1.0, 0.0))) * (1.0 - sheet);
+        float up = Big(uv, float2(0.0, 1.0)), left = Big(uv, float2(1.0, 0.0));
+        sheet += (0.6 * up + 0.45 * left) * (1.0 - sheet);
+        float3 film = 0.5 + 0.5 * cos((uv.x * 7.0 + uv.y * 5.0) + Time * 0.0009 + float3(0.0, 2.1, 4.2));
+        sheet -= 0.22 * POWER * max(up, left) * (1.0 - film);          // the thin colours of a soap film
         sheet *= 1.0 - 0.13 * POWER * Big(uv, float2(0.0, -1.0));
     }
     return float4(lerp(was.rgb, was.rgb * sheet, w), was.a);

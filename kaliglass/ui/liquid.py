@@ -55,10 +55,10 @@ void main() {
     }
     c *= 1.0 - shade * (dark > .5 ? .34 : .14);
     if (hit >= 0) {
-        float rim = min(20.0, r.w * .3), k = clamp(1.0 + d / rim, 0.0, 1.0), bend = k * k * 38.0;
+        float over = clamp(1.0 - box(mouse, r, radius) / 30.0, 0.0, 1.0), rim = min(24.0 + 6.0 * over, r.w * .32), k = clamp(1.0 + d / rim, 0.0, 1.0), bend = k * k * (50.0 + 12.0 * over);
         vec2 n = vec2(box(at + vec2(1.0, 0.0), r, radius) - box(at - vec2(1.0, 0.0), r, radius), box(at + vec2(0.0, 1.0), r, radius) - box(at - vec2(0.0, 1.0), r, radius));
         n /= max(length(n), .001);
-        vec3 bent = vec3(texture2D(sharp, (at + move - n * bend * 1.10) / size).r, texture2D(sharp, (at + move - n * bend) / size).g, texture2D(sharp, (at + move - n * bend * .90) / size).b);
+        vec3 bent = vec3(texture2D(sharp, (at + move - n * bend * 1.16) / size).r, texture2D(sharp, (at + move - n * bend) / size).g, texture2D(sharp, (at + move - n * bend * .84) / size).b);
         vec3 g = mix(texture2D(soft, (at + move) / size).rgb, tint, body);
         g = mix(g, bent, k * k * .62);
         vec2 to = mouse - at; float far = length(to);
@@ -67,7 +67,14 @@ void main() {
         float line = 1.0 - smoothstep(.1, 1.2, abs(d + .8));
         float lit = .16 + .60 * pow(max(dot(n, normalize(vec2(-.6, -.8))), 0.0), 2.0) + .20 * pow(max(dot(n, normalize(vec2(.6, .8))), 0.0), 3.0);
         lit += 1.1 * max(dot(n, to / max(far, 1.0)) + .35, 0.0) * exp(-far / 230.0);
+        vec2 from = at - r.xy - r.zw * .5;
+        float turn = atan(from.y / r.w, from.x / r.z), run = mod(turn - time * .7 + r.y * .004, 6.2832) - 3.1416;          // one light walks round every pane, each at its own moment
+        lit += .85 * exp(-run * run * 9.0);
         g = mix(g, vec3(1.0), clamp(line * lit, 0.0, 1.0));
+        vec3 film = .5 + .5 * cos(turn * 2.0 + time * .35 + vec3(0.0, 2.1, 4.2) + k * 3.0);          // the thin colours of a soap film, at the edge only
+        g += film * k * k * (1.0 - k) * (dark > .5 ? .34 : .20);
+        float wave = (at.x * .8 + at.y) / size.y - mod(time * .16, 3.4) + .6;          // a slow reflection over all panes together
+        g += vec3(1.0) * exp(-wave * wave * 90.0) * (dark > .5 ? .055 : .12);
         g += vec3(1.0) * k * k * k * .10;
         c = mix(c, g, clamp(.5 - d, 0.0, 1.0));
     }

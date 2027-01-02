@@ -1,11 +1,14 @@
 """Where Roblox's servers stand and how far each city really is, known before joining.
 
 Roblox's own list tells who has room, but not where a server is. RoValra, a free public service, tells the city and the address
-of a server; the ping to that address is then measured from this computer. Sent out: the game's number and server numbers, nothing else.
+of a server. Game servers do not answer ping, but each of Roblox's networks also holds a machine that does, in the same building: that one
+is measured. Servers Roblox rents from Amazon are judged by Amazon's own address in the same city. Sent out: the game's number, server
+numbers and the pings themselves, nothing else.
 """
 import functools
 import json
 import math
+import re
 import statistics
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -22,6 +25,11 @@ FRESH = 15 * 60                      # how long a measured ping is believed
 NEAR = 10                            # cities asked for by name, so a rare near one is never missed
 WHOLE = 400                          # servers of Roblox's list whose city is looked up
 BIG = 4924922222                     # Brookhaven has servers in every city Roblox really uses, so it tells which cities are in use
+# the networks of each city, whose machine number 3 answers. Found by github.com/Maneetbal/roblox-server-locations, November 2026
+DOORS = {"Amsterdam": (21,), "Ashburn": (56, 102), "Atlanta": (2,), "Chicago": (48,), "Dallas": (14, 95), "Frankfurt am Main": (5, 44), "London": (31,), "Los Angeles": (63, 116), "Miami": (45, 127), "Mumbai": (47,),
+         "New York City": (30, 32), "Paris": (13,), "Seattle": (115,), "Singapore": (46, 50, 54, 97), "Sydney": (51,), "São Paulo": (86,), "Tokyo": (120,)}
+CLOUD = {"Boardman": "us-west-2", "Cape Town": "af-south-1", "Columbus": "us-east-2", "Dublin": "eu-west-1", "Jakarta": "ap-southeast-3", "Kuala Lumpur": "ap-southeast-5", "Milan": "eu-south-1", "Osaka": "ap-northeast-3",
+         "San Jose": "us-west-1", "Santiago de Querétaro": "mx-central-1", "Tel Aviv": "il-central-1", "Zürich": "eu-central-2"}
 NAMES = {"AR": T("Argentina"), "AU": T("Australia"), "BR": T("Brazil"), "CH": T("Switzerland"), "CL": T("Chile"), "DE": T("Germany"), "FR": T("France"), "GB": T("United Kingdom"), "GR": T("Greece"),
          "ID": T("Indonesia"), "IE": T("Ireland"), "IL": T("Israel"), "IN": T("India"), "IT": T("Italy"), "JP": T("Japan"), "MX": T("Mexico"), "MY": T("Malaysia"), "NL": T("Netherlands"),
          "PE": T("Peru"), "PH": T("Philippines"), "PL": T("Poland"), "QA": T("Qatar"), "SG": T("Singapore"), "TR": T("Türkiye"), "US": T("United States"), "ZA": T("South Africa")}
@@ -124,21 +132,60 @@ def note(found):
     write_json(_book(), {**known(), **{c: {"ip": ip, "ms": got and got[0], "jumps": got[1] if got else 0, "lost": got[2] if got else 0, "about": about, "time": now} for c, (ip, got, about) in found.items()}})
 
 
+def door(ip):
+    """The machine to ask about a server: the one that answers in the same Roblox network, or the server itself anywhere else."""
+    return re.sub(r"^(128\.116\.\d+)\.\d+$", r"\1.3", ip)
+
+
 def measure(ips):
-    """{ip: (ms, jumps, lost)} of those that answer."""
+    """{ip: (ms, jumps, lost)} of those that answer, by themselves or through their door."""
     from . import servers
-    ips = list(dict.fromkeys(ips))
-    got = route.burst(ips)
-    if got is None:          # no ping of our own allowed: the system's ping program, one run for each
-        with ThreadPoolExecutor(12) as pool:
-            got = {ip: q for ip, q in zip(ips, pool.map(servers.quality, ips[:24])) if q}
-    return got
+    doors = list(dict.fromkeys(map(door, ips)))
+    got = route.burst(doors)
+    with ThreadPoolExecutor(12) as pool:
+        if got is None:          # no ping of our own allowed: the system's ping program, one run for each
+            got = {ip: q for ip, q in zip(doors, pool.map(servers.quality, doors[:24])) if q}
+        shut = [d for d in doors if d not in got and d.startswith("128.116.")]          # some networks stop ping, but never the web
+        got.update((ip, q) for ip, q in zip(shut, pool.map(route.knock, shut)) if q)
+    return {ip: got[door(ip)] for ip in ips if door(ip) in got}
+
+
+_scanned = [0.0]
+
+
+def scan():
+    """Measure every city that has something that answers, all at once, so the near ones are known before any game is asked for."""
+    if time.time() - _scanned[0] < FRESH:
+        return
+    _scanned[0] = time.time()
+    with ThreadPoolExecutor(len(CLOUD) + 1) as pool:
+        job = pool.submit(measure, [f"128.116.{n}.3" for nets in DOORS.values() for n in nets])
+        found = {c: (f"{r}.amazonaws.com", q, None) for (c, r), q in zip(CLOUD.items(), pool.map(lambda r: route.knock(f"dynamodb.{r}.amazonaws.com"), CLOUD.values())) if q}
+        got = job.result()
+    for c, nets in DOORS.items():
+        if ips := [ip for n in nets if (ip := f"128.116.{n}.3") in got]:
+            best = min(ips, key=lambda ip: got[ip][0])
+            found[c] = best, got[best], None
+    if found:
+        note(found)
+    else:
+        _scanned[0] = 0          # no internet yet; ask again next time
+
+
+def live():
+    """[(city, ms)] of the six nearest of Roblox's own cities at this moment, from three quick pings each."""
+    at = {f"128.116.{n}.3": c for c, nets in DOORS.items() for n in nets}
+    best = {}
+    for ip, (ms, *_) in (route.burst(list(at), 3) or {}).items():
+        best[at[ip]] = min(ms, best.get(at[ip], ms))
+    return sorted(best.items(), key=lambda r: r[1])[:6]
 
 
 def table(place=0):
     """Every city, the nearest one in use first: [{city, country, at, ms, measured, n}]. n = servers of this game there, 0 = none, None = not known.
     Without a game it tells whether the city is in use at all, so an empty data center is never called the nearest."""
     from .servers import where
+    scan()
     old, out = known(), []
     try:
         me = [math.degrees(v) for v in where()[:2]]
@@ -213,14 +260,13 @@ def _listed(place, emptiest):
 def offers(place, few=False, land=""):
     """Servers worth joining, best first, in one country when `land` is given: [{id, city, country, ip, ms, measured, playing, maxPlayers, age}]. playing is None when only the city is known."""
     from . import servers
-    old = known()
     with ThreadPoolExecutor(12) as pool:
-        # everything that waits for the network goes at the same time; the cities seen before are measured meanwhile
+        # everything that waits for the network goes at the same time
         lists = [pool.submit(_listed, place, e) for e in (few, not few)]          # both ends of the list: the fullest ones alone have no room left in a big game
-        early = pool.submit(measure, [k["ip"] for k in old.values()]) if old else None
-        for job in [pool.submit(servers.where), pool.submit(counts, place), pool.submit(cities)]:
+        for job in [pool.submit(scan), pool.submit(servers.where), pool.submit(counts, place), pool.submit(cities)]:
             job.exception()                                                       # table() asks again and handles what went wrong
         rows, me = table(place)
+        old = known()
         listed = {**lists[0].result(), **lists[1].result()}
         ids = list(listed)[:WHOLE]
         asks = [f"servers/details?place_id={int(place)}&server_ids={','.join(ids[i:i + 40])}" for i in range(0, len(ids), 40)]
@@ -229,14 +275,11 @@ def offers(place, few=False, land=""):
         away = {c["city"]: c for c in rows}
         if land:
             found = {i: s for i, s in found.items() if away.get(str(s["city"])[:40], {}).get("country") == land}
-        got, doors = early.result() if early else {}, {}
+        doors = {}
         for s in found.values():
             doors.setdefault(str(s["city"])[:40], []).append(str(s["ip_address"]))
         near = sorted(doors, key=lambda c: away.get(c, {}).get("ms") or 9999)[:12]          # the distance of the others already rules them out
-        asked = {k["ip"] for k in old.values()}
-        new = list(dict.fromkeys(ip for c in near for ip in dict.fromkeys(doors[c]) if ip not in asked))[:80]
-        if new:
-            got = {**got, **measure(new)}          # each address by itself, not one for the whole city
+        got = measure(list(dict.fromkeys(ip for c in near for ip in doors[c]))[:80])          # each network by itself, not one for the whole city
         best = {c: min((ip for ip in doors[c] if ip in got), key=lambda ip: got[ip][0], default=None) for c in near}
         mute = [c for c in near[:8] if not best[c] and me and c in away and old.get(c, {}).get("time", 0) < time.time() - FRESH]
         bent = bend(me) if me else 1

@@ -408,3 +408,58 @@ def test_light_and_map_flags(make, home, monkeypatch):
     p.own_set.pick("")
     p.set_for_map()
     assert p.ctx.settings["map_flags"] == {}
+
+
+# ---------------------------------------------------------------- 1.19: one place for files, live ping
+def test_the_tank_takes_every_file(make, home, monkeypatch, tmp_path):
+    import tarfile
+    from PySide6.QtCore import QMimeData, QPoint, Qt, QUrl
+    from PySide6.QtGui import QDropEvent
+    w = make(sober=True)
+    p = w.open("flags")
+    p.opens.pick("masterstrap")
+    p.open_with()
+    assert not p.opens_get.isHidden() and p.opens_go.isHidden()
+
+    def drop(f):
+        m = QMimeData()
+        m.setUrls([QUrl.fromLocalFile(str(f))])
+        p.tank.dropEvent(QDropEvent(QPoint(5, 5), Qt.CopyAction, m, Qt.LeftButton, Qt.NoModifier))
+    (tmp_path / "f.json").write_text('{"FFlagDebugSkyGray": "True"}')
+    drop(tmp_path / "f.json")
+    assert p.draft["FFlagDebugSkyGray"] is True
+    p.opens.pick("sober")
+    p.open_with()
+    (tmp_path / "x").write_text("#!/bin/sh\n")
+    with tarfile.open(tmp_path / "Masterstrap-linux-x64.tar.gz", "w:gz") as z:
+        z.add(tmp_path / "x", "Masterstrap")
+    drop(tmp_path / "Masterstrap-linux-x64.tar.gz")
+    assert p.tank.busy
+    pump(lambda: not p.tank.busy)
+    assert p.ctx.settings["runner"] == "masterstrap" and p.opens_get.isHidden() and not p.opens_go.isHidden()
+    (tmp_path / "bad.tar.gz").write_text("no")
+    drop(tmp_path / "bad.tar.gz")
+    pump(lambda: not p.tank.busy)
+    assert p.tank.isEnabled() and p.ctx.settings["runner"] == "masterstrap"          # a wrong file changes nothing
+    asked = []
+    monkeypatch.setattr(p, "try_shape", lambda ask=False, f=None: asked.append(f))
+    drop(tmp_path / "rightleg.mesh")
+    assert asked == [str(tmp_path / "rightleg.mesh")]
+
+
+def test_live_ping_tubes(make, monkeypatch):
+    from kaliglass.core import regions
+    from kaliglass.ui.wave import Race
+    r = Race()
+    r.put([("Paris", 30), ("London", 90)])
+    r.put([("London", 20), ("Paris", 31)])
+    for _ in range(80):
+        r.step()
+    assert [round(v) for v in r.rows["London"]] == [20, 20, 0, 0] and round(r.rows["Paris"][2]) == 1 and "London 20 ms" in r.accessibleName()
+    assert not r.grab().isNull()
+    p = make(sober=True).open("flags")
+    monkeypatch.setattr(regions, "live", lambda: [("Paris", 30)])
+    monkeypatch.setattr(type(p.window()), "isActiveWindow", lambda self: True)
+    p.open_tab("easy")
+    p.run_race()
+    assert not p.racing                                  # nothing is sent while another tab is open

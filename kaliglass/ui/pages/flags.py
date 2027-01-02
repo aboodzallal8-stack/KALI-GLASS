@@ -7,18 +7,19 @@ import sys
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QRect, QRectF, QRegularExpression, QSize, QStringListModel, Qt, QTimer, QUrl
+from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, QRect, QRectF, QRegularExpression, QSize, QStringListModel, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QFontDatabase, QIcon, QImage, QPainter, QDesktopServices, QPainterPath, QPixmap, QSyntaxHighlighter, QTextCharFormat, QTextFormat
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QGridLayout, QHeaderView, QLabel, QLineEdit, QListView, QPlainTextEdit,
                                QTableWidget, QTableWidgetItem, QTextEdit, QWidget)
 
-from ...core import backup, checkup, display, fastflags as ff, library, looks, market, net, regions, roblox, servers, shader, shellctl, sky, util
+from ...core import backup, checkup, display, fastflags as ff, library, looks, market, net, regions, roblox, servers, shader, shellctl, sky
 from ...core.util import slug, write_json
 from ..glass import (line, Combo, D, Glass, Page, SliderRow, Spin, State, Swatch, Tabs, Toggle, alpha, button, column, confirm, empty, label, later, row)
 from .. import scene
 from ..globe import Globe
 from ..i18n import lang, t
 from ..icons import pixmap
+from ..wave import Race, Tank
 
 # one click each: a preset of flags, Sober's own graphics mode, and words
 EASY = (("smooth", "2-smooth", "performance", "rocket", "Highest FPS", "No grass and simple lighting, so the frame rate stays high, with sharp textures. Best for fighting games and full servers."),
@@ -32,6 +33,15 @@ def natural_start(name):
     """What Roblox uses now, or a plain default."""
     now = ff.natural(name, ff.every_flag().get(name, ""))
     return now if type(now) is {"bool": bool, "int": int}.get(ff.kind_of(name), str) else {"bool": True, "int": 0}.get(ff.kind_of(name), "")
+
+
+def glide(v):
+    """A tab slides up into its place; the liquid behind it bends along."""
+    v.parentWidget().layout().activate()
+    a = QPropertyAnimation(v, b"pos", v, duration=340, easingCurve=QEasingCurve.OutBack)
+    a.setStartValue(v.pos() + QPoint(0, 34))
+    a.setEndValue(v.pos())
+    a.start(QPropertyAnimation.DeleteWhenStopped)
 
 
 def show(v):
@@ -443,11 +453,13 @@ class FlagsPage(Page):
         self.opens_state = State("info", "", wrap=True)
         self.opens_copy = button(t("Copy my flags"), lambda: self.ctx.copy(json.dumps(self.draft, indent=4)), "copy")
         self.opens_get = button(t("Install it"), self.get_runner, "import", "main")
-        self.opens_file = button(t("I have its file"), self.runner_file, "folder")
-        bring = row(column(label(t("Flags from a link or a file")), label(t("They work in Sober and need no Masterstrap. What Roblox no longer accepts is pointed out."), "sub", True)),
-                    button(t("From a link"), lambda: self.open_tab("market"), "import"), button(t("From a file"), self.imp, "folder"))
+        self.opens_go = button(t("Open Masterstrap"), lambda: self.ctx.attempt(ff.Masterstrap().start, t("Masterstrap is opening")), "rocket")
+        self.tank = Tank(t("Put your file here"), t("Masterstrap-linux-x64.tar.gz, flags as JSON or text, or rightleg.mesh. Drop it, or press to choose."))
+        self.tank.dropped.connect(self.take_file)
+        self.tank.clicked.connect(self.ask_file)
+        bring = row(column(label(t("Flags from a link")), label(t("They work in Sober and need no Masterstrap. What Roblox no longer accepts is pointed out."), "sub", True)), button(t("From a link"), lambda: self.open_tab("market"), "import"))
         bring.setStretch(0, 1)
-        col.addWidget(Glass(gap=8).add(line(t("Roblox opens with"), self.opens), row(self.opens_state, self.opens_copy, self.opens_file, self.opens_get), bring))
+        col.addWidget(Glass(gap=12).add(line(t("Roblox opens with"), self.opens), row(self.opens_state, self.opens_copy, self.opens_go, self.opens_get), self.tank, bring))
         self.easy_b, pair = {}, []
         for key, preset_, _, ico, name, about in EASY:
             g = Glass(gap=8)
@@ -484,23 +496,45 @@ class FlagsPage(Page):
         gone = {"sober": ff.SoberTarget, "masterstrap": ff.Masterstrap, "mocktail": ff.MocktailTarget}[k]().problem()
         self.opens_copy.setVisible(k == "masterstrap" and not gone)
         self.opens_get.setVisible(bool(gone) and k == "masterstrap")
-        self.opens_file.setVisible(bool(gone) and k == "masterstrap")
+        self.opens_go.setVisible(k == "masterstrap" and not gone)
         self.opens_state.put("warn" if gone or k != "sober" else "yes", t(gone) + " " + t("Until then Sober opens it.") if gone and k != "sober" else t(gone) if gone else {
             "sober": t("The safest. Roblox reads 18 flags here and leaves out all others."),
             "masterstrap": t("Uses the flag list inside Masterstrap, so copy your set and paste it there once. By its own description Masterstrap also puts flags into the running game, which would explain why others work with it. Roblox does not allow that and can ban an account for it, so this is your decision. The best server is handed to it as a link."),
             "mocktail": t("Hands Roblox every flag of your set at the start, also those that are not on its allowlist. Roblox does not support that, so it can stop working or cost an account; this is your decision.")}[k])
 
     def get_runner(self):
-        """Its own installer, in a window of its own, so everything it does can be read."""
-        if confirm(self, t("Install Masterstrap?"), t("It is another team's program. This opens a terminal with the command from its own page. When it is done, come back here.") + "\n\n\u200e" + ff.MASTERSTRAP_GET, t("Install")):
-            if not util.in_terminal(ff.MASTERSTRAP_GET):
-                self.ctx.copy(ff.MASTERSTRAP_GET)
+        """Its own installer, run right here."""
+        if confirm(self, t("Install Masterstrap?"), t("It is another team's program. This runs the command from its own page, in your own folder and without a password.") + "\n\n\u200e" + ff.MASTERSTRAP_GET, t("Install")):
+            self.bring_runner(ff.Masterstrap.fetch)
 
-    def runner_file(self):
-        f, _ = QFileDialog.getOpenFileName(self, t("Choose Masterstrap-linux-x64.tar.gz"), str(Path.home() / "Downloads"), "Masterstrap (*.tar.gz *.tgz);;All (*)")
+    def bring_runner(self, how):
+        """Install or unpack while the tank shows it, then make it the program that opens Roblox."""
+        def done(_, err):
+            self.tank.work(False)
+            if err:
+                return self.ctx.toast(t("Could not install it: {}", t(str(err))[-200:]), "no")
+            self.opens.pick("masterstrap")
+            self.open_with()
+            self.ctx.toast(t("Masterstrap is in place."))
+        self.tank.work(True, t("Installing"))
+        later(self, how, done)
+
+    def ask_file(self):
+        d = Path.home() / "Downloads"
+        f, _ = QFileDialog.getOpenFileName(self, t("Put your file here"), str(d if d.is_dir() else Path.home()), "Masterstrap, JSON, mesh (*.tar.gz *.tgz *.json *.txt *.mesh);;All (*)")
         if f:
-            self.ctx.attempt(lambda: ff.Masterstrap.unpack(f), t("Masterstrap is in place."))
-            self.show_runner()
+            self.take_file(f)
+
+    def take_file(self, f):
+        """One place for every file: what it is decides what happens with it."""
+        low = f.lower()
+        if low.endswith((".tar.gz", ".tgz")):
+            self.bring_runner(lambda: ff.Masterstrap.unpack(f))
+        elif low.endswith(".mesh"):
+            self.open_tab("looks")
+            self.try_shape(f=f)
+        else:
+            self.import_file(f)
 
     def easy_flags(self, preset):
         return next((p["flags"] for p in ff.presets() if p["builtin"] and p["id"] == preset), {})
@@ -636,12 +670,30 @@ class FlagsPage(Page):
         both = row(self.earth, side, gap=18)
         both.setStretch(1, 1)
         self.stacks.append((both, 880))
+        self.race, self.race_box, self.racing = Race(), Glass(gap=8), False
+        self.race_box.add(label(t("Live ping"), "head"), self.race, label(t("Measured every two seconds at Roblox's own machines in each city, not guessed. The fuller the tube, the nearer the city."), "sub", True))
+        self.race_box.hide()
+        self.race_t = QTimer(self, interval=2000, timeout=self.run_race)
+        self.race_t.start()
         b.add(both, label(t("Green is under 60 ms, orange under 120, red above. Grey cities have no server now. Click a city to choose its country. The cities come from RoValra, a free public service: it gets the map's number and server numbers, nothing about you."), "sub", True))
-        col = column(b, a, self.recent, self.link_, gap=12)
+        col = column(b, self.race_box, a, self.recent, self.link_, gap=12)
         col.addStretch(1)
         col.setContentsMargins(0, 0, 0, 0)
         w.setLayout(col)
         return w
+
+    def run_race(self):
+        """Only while the tab is open in the window in front, and never two at a time."""
+        if self.racing or not self.views["servers"].isVisible() or not self.window().isActiveWindow():
+            return
+        self.racing = True
+
+        def done(found, err):
+            self.racing = False
+            self.race_box.setVisible(bool(found))
+            if found:
+                self.race.put(found)
+        later(self, regions.live, done)
 
     def automatic(self, on):
         self.ctx.settings.put("finder", on)
@@ -1063,9 +1115,9 @@ end
                 h.setStretch(1, 1)
                 self.shop.add(h)
 
-    def try_shape(self, ask=False):
+    def try_shape(self, ask=False, f=None):
         """All in one press: find the file, put it in place, open Roblox, then watch what it does with it."""
-        f = None if ask else looks.find_mesh()
+        f = f or (None if ask else looks.find_mesh())
         if not f:
             d = Path.home() / "Downloads"
             f, _ = QFileDialog.getOpenFileName(self, t("Choose rightleg.mesh"), str(d if d.is_dir() else Path.home()), "Roblox mesh (*.mesh)")
@@ -1608,6 +1660,8 @@ end
     def open_tab(self, k):
         for name, v in self.views.items():
             v.setVisible(name == k)
+        if D.animations and self.isVisible():
+            QTimer.singleShot(0, lambda v=self.views[k]: glide(v))
         expert = k in dict(self.EXPERT)
         self.expert.setVisible(expert)
         self.tabs.pick("browse" if expert else k)

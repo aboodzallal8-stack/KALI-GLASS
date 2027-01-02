@@ -44,6 +44,24 @@ def burst(ips, count=12, gap=.05):
     return {ip: (round(statistics.median(t)), round(statistics.mean(abs(a - b) for a, b in zip(t, t[1:]))) if len(t) > 1 else 0, round(10 * (count - len(t)) / count)) for ip, t in took.items()}
 
 
+def knock(host, port=443, count=5):
+    """The same three numbers from opening a connection, for a machine that answers on the web but not to ping. None when it does neither.
+    shortcut: a network that opens every connection itself looks too near here, compare with the distance if that is ever reported."""
+    try:
+        where, took = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)[0][4], []
+    except OSError:
+        return None
+    for n in range(count):
+        begun = time.perf_counter()
+        try:
+            socket.create_connection(where, WAIT).close()
+            took.append((time.perf_counter() - begun) * 1000)
+        except OSError:
+            if n and not took:
+                return None
+    return (round(statistics.median(took)), round(statistics.mean(abs(a - b) for a, b in zip(took, took[1:]))) if len(took) > 1 else 0, round(10 * (count - len(took)) / count)) if took else None
+
+
 def _answers(ip, port):
     """{hop: (ms, address)} of one round."""
     socks, poll, out = {}, select.poll(), {}
