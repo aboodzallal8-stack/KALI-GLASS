@@ -206,7 +206,18 @@ def test_shapes_of_an_older_version_are_taken_out(home):
     assert not old.exists() and looks.made() == {}
 
 
-def test_own_body_file(home, tmp_path):
+def test_shop_asks_with_several_words(monkeypatch):
+    def one(words, keep):
+        if words == "bad":
+            raise OSError("down")
+        return [{"id": 1, "bundle": True, "name": "a", "price": 90}, {"id": len(words), "bundle": False, "name": words, "price": 5}]
+    monkeypatch.setattr(servers, "shop", one)
+    assert [i["id"] for i in servers.shop_all(("bad", "four", "fives"), None)] == [4, 5, 1]
+    with pytest.raises(OSError):
+        servers.shop_all(("bad",), None)
+
+
+def test_own_body_file(home, tmp_path, monkeypatch):
     good = tmp_path / "rightleg.mesh"
     good.write_bytes(looks._nothing())
     with pytest.raises(ValueError, match="Open Roblox"):
@@ -231,7 +242,22 @@ def test_own_body_file(home, tmp_path):
     assert len(list(looks.overlay().rglob("*.mesh"))) == 3
     looks.retire()                                       # the clean-up of old versions leaves it alone
     assert len(looks.shape()) == 3
+    assert looks.shape_seen() == ""                      # Roblox has not been started since
+    logs = looks._root() / "sober_logs"
+    logs.mkdir(parents=True)
+    (logs / "a.log").write_text("x")
+    later = time.time() + 60
+    os.utime(logs / "a.log", (later, later))
+    monkeypatch.setattr(looks.os, "statvfs", lambda p: type("V", (), {"f_flag": 0}))
+    files = [looks.overlay() / n for n in looks.shape()]
+    opened = lambda *fs: [os.utime(f, (f.stat().st_mtime + (30 if f in fs else 0), f.stat().st_mtime)) for f in files]
+    for fs, want in (((), "none"), (files[:1], "leg"), (files[1:2], "head"), (files, "both")):
+        opened(*fs)
+        assert looks.shape_seen() == want
+    monkeypatch.setattr(looks.os, "statvfs", lambda p: type("V", (), {"f_flag": os.ST_NOATIME}))
+    assert looks.shape_seen() == "blind"
     looks.clear_shape()
+    assert looks.shape_seen() == ""
     assert not list(looks.overlay().rglob("*.mesh")) and looks.shape() == []
     foreign = looks.overlay() / looks.LEG
     foreign.write_text("someone else's")

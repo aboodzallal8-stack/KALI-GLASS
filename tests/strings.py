@@ -36,6 +36,8 @@ def collect():
                     out |= {v.value for e in n.value.elts for v in e.elts[4:]}
                 elif names == ["OWN"]:
                     out |= {v.value for e in n.value.elts for v in e.elts[1:3]}
+                elif names == ["WEAR"]:
+                    out |= {e.elts[1].value for e in n.value.elts}
                 elif names == ["EXPERT"]:
                     out |= {e.elts[1].value for e in n.value.elts}
                 elif names == ["CABLE"]:

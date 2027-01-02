@@ -82,6 +82,19 @@ def shop(words, keep):
     return sorted(out, key=lambda i: not i["bundle"])[:6]          # a bundle changes the body itself
 
 
+def shop_all(phrases, keep):
+    """The same for several wordings at once, cheapest first. Fails only when every one of them does."""
+    found, trouble = {}, None
+    for words in phrases:
+        try:
+            found.update({(i["bundle"], i["id"]): i for i in shop(words, keep)})
+        except (OSError, ValueError) as e:
+            trouble = e
+    if trouble and not found:
+        raise trouble
+    return sorted(found.values(), key=lambda i: (i["price"], not i["bundle"]))[:8]
+
+
 def pictures(ids, kind="games/icons?universeIds"):
     """{id: PNG bytes} from Roblox, kept for a week."""
     folder, out, ask = cache_dir() / re.sub(r"\W", "-", kind), {}, []

@@ -1,5 +1,6 @@
 """Mouse pointers and crosshairs for Roblox, through Sober's own asset_overlay folder. Every picture is drawn here; nothing of Roblox's is copied."""
 import json
+import os
 import re
 import struct
 import zipfile
@@ -198,6 +199,29 @@ def put_shape(path):
     for n in legs + heads:
         write_atomic(overlay() / n, leg if n in legs else _nothing())
     return len(legs), len(heads)
+
+
+def shape_seen():
+    """What Roblox did with the files since they were put there: "" not started yet, "blind" when this disk does not note it,
+    "none" when it opened none of them, or "leg", "head", "both"."""
+    files = shape()
+    if not files:
+        return ""
+    since = _shape_note().stat().st_mtime
+    logs = _root() / "sober_logs"
+    if not any(f.stat().st_mtime > since + 5 for f in logs.glob("*.log")):
+        return ""
+    if os.statvfs(overlay()).f_flag & os.ST_NOATIME:
+        return "blind"
+    got = set()
+    for n in files:
+        try:
+            s = (overlay() / n).stat()
+        except OSError:
+            continue
+        if s.st_atime_ns > s.st_mtime_ns + 1_000_000_000:          # read at least a second after it was written
+            got.add("leg" if n.lower() == LEG else "head")
+    return "both" if len(got) == 2 else got.pop() if got else "none"
 
 
 def clear_shape():

@@ -885,7 +885,16 @@ class FlagsPage(Page):
         own.add(label(t("Try your own Korblox file"), "head"),
                 label(t("Puts your rightleg.mesh and an empty head in front of Roblox's files. Only you would see it, only on R6 maps, and other players with the plain body can look the same. Roblox now loads heads from its servers, so it may change nothing."), "sub", True),
                 row(button(t("Choose rightleg.mesh and try"), self.try_shape, "import", "main"), self.shape_b, None), self.shape_s)
-        col = column(light, heaven, card, self.shop, own, gap=12)
+        free = Glass(gap=10)
+        free.add(label(t("The real Headless and Korblox, free, inside these maps"), "head"),
+                 label(t("These maps let you wear shop items while you play there. It costs nothing, needs no VPN and no files, and is no risk for your account. Outside the map your own look comes back."), "sub", True))
+        for name, about, place, texts in self.WEAR:
+            h = row(column(label(name, "name"), label(t(about), "sub", True)), *[button("\u200e" + c, lambda c=c: self.ctx.copy(c), "copy") for c in texts],
+                    button(t("Play"), lambda place=place: self.closed() and self.launch(servers.link(place)), "play", "main"), gap=10)
+            h.setStretch(0, 1)
+            free.add(h)
+        free.add(label(t("The same two numbers work in Berry Avenue: Avatar, Menu, Equipped, Import ID."), "sub", True))
+        col = column(light, heaven, card, free, self.shop, own, gap=12)
         col.addStretch(1)
         col.setContentsMargins(0, 0, 0, 0)
         w.setLayout(col)
@@ -971,14 +980,16 @@ class FlagsPage(Page):
         return confirm(self, t("Use this look?"), t("It changes files Roblox shows, only on this computer. Roblox says that is against its terms. You can undo it here at any time."), t("Use it"))
 
     # --- headless and korblox lookalikes from the shop ---
-    WANT = {"headless": ("headless head", lambda i: i.get("itemType") == "Bundle" and i.get("bundleType") in (1, 4) or i.get("assetType") == 8 and re.search(r"\bheadless head\b", str(i.get("name")), re.I) and "for headless" not in str(i.get("name")).lower()),
-            "korblox": ("korblox right leg", lambda i: i.get("assetType") in (30, 31) or re.search(r"\b(leg|korblox)\b" if i.get("itemType") == "Bundle" else r"\bleg\b", str(i.get("name")), re.I) and "for korblox" not in str(i.get("name")).lower())}
+    WEAR = (("Catalog Avatar Creator", "Press Enter or / in the map, paste a word into the chat and send it. Send it again to take it off.", 7041939546, ("/headless", "/korblox")),
+            ("Brookhaven", "Open the avatar editor there, find Roblox Catalog ID and paste a number: the first is Headless, the second Korblox.", 4924922222, ("134082579", "139607718")))
+    WANT = {"headless": (("headless head", "headless", "invisible head"), lambda i: i.get("itemType") == "Bundle" and i.get("bundleType") in (1, 4) or i.get("assetType") == 8 and re.search(r"\bheadless head\b", str(i.get("name")), re.I) and "for headless" not in str(i.get("name")).lower()),
+            "korblox": (("korblox right leg", "korblox leg", "skeleton right leg"), lambda i: i.get("assetType") in (30, 31) or re.search(r"\b(leg|korblox)\b" if i.get("itemType") == "Bundle" else r"\bleg\b", str(i.get("name")), re.I) and "for korblox" not in str(i.get("name")).lower())}
 
     def ask_shop(self):
         def go():
             out = {}
             for k, (words, keep) in self.WANT.items():
-                rows_ = servers.shop(words, keep)
+                rows_ = servers.shop_all(words, keep)
                 pics = {**servers.pictures([i["id"] for i in rows_ if not i["bundle"]], "assets?assetIds"), **servers.pictures([i["id"] for i in rows_ if i["bundle"]], "bundles/thumbnails?bundleIds")}
                 out[k] = [(i, pics.get(i["id"])) for i in rows_]
             return out
@@ -1015,7 +1026,13 @@ class FlagsPage(Page):
         self.show_sky()
         on = looks.shape()
         self.shape_b.setEnabled(bool(on))
-        self.shape_s.put("yes" if on else "info", t("In place: {} files. Close Roblox fully and open it again. If nothing changes, Roblox takes the body from its servers and no file can help.", len(on)) if on else t("Not in use."))
+        seen = looks.shape_seen()
+        said = {"both": ("yes", t("Roblox opened your leg and the empty head. If you still see no change, the map uses R15 bodies: try an R6 map.")),
+                "leg": ("warn", t("Roblox opened your leg, but not the head: that one comes from its servers. Look at your leg on an R6 map.")),
+                "head": ("warn", t("Roblox opened the empty head, but not your leg.")),
+                "none": ("no", t("Roblox ran and opened none of these files, so this way does nothing on your version. Take it out and use the free maps above.")),
+                "blind": ("info", t("This disk does not note which files are read, so only your eyes can tell. Look at yourself on an R6 map."))}
+        self.shape_s.put(*(said.get(seen) or ("yes", t("In place: {} files. Close Roblox fully, open it, join an R6 map, then come back here: this line will say whether Roblox used them.", len(on)))) if on else ("info", t("Not in use.")))
         for k, b in self.look_t.items():
             b.setChecked(k == looks.now())
             if k:
@@ -1529,6 +1546,7 @@ class FlagsPage(Page):
             self.show_auto()
             self.ask_map()
         if k == "looks":
+            self.show_looks()
             self.ask_layer()
         if k == "market" and not self.goods.count():
             self.ask_market(market.shelf)

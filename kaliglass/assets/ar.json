@@ -1043,7 +1043,17 @@
  "Puts your rightleg.mesh and an empty head in front of Roblox's files. Only you would see it, only on R6 maps, and other players with the plain body can look the same. Roblox now loads heads from its servers, so it may change nothing.": "يضع ملف rightleg.mesh الخاص بك ورأسًا فارغًا قبل ملفات روبلوكس. تراه أنت فقط، وفي مابات R6 فقط، وقد يظهر لاعبون آخرون بالجسم العادي بالشكل نفسه. روبلوكس يحمّل الرؤوس الآن من سيرفراته، فقد لا يتغير شيء.",
  "Choose rightleg.mesh and try": "اختر rightleg.mesh وجرّب",
  "Not in use.": "غير مستخدم.",
- "In place: {} files. Close Roblox fully and open it again. If nothing changes, Roblox takes the body from its servers and no file can help.": "وُضعت الملفات: {}. أغلق روبلوكس تمامًا وافتحه من جديد. إذا لم يتغير شيء فروبلوكس يأخذ الجسم من سيرفراته ولا يفيد أي ملف.",
  "Hide the dock in apps": "إخفاء شريط التطبيقات داخل البرامج",
- "It slides away while an app is in front. Touch the bottom edge of the screen with the mouse to bring it back.": "ينزلق ويختفي ما دام برنامج مفتوحًا أمامك. المس الحافة السفلية للشاشة بالماوس فيرجع."
+ "It slides away while an app is in front. Touch the bottom edge of the screen with the mouse to bring it back.": "ينزلق ويختفي ما دام برنامج مفتوحًا أمامك. المس الحافة السفلية للشاشة بالماوس فيرجع.",
+ "The real Headless and Korblox, free, inside these maps": "الهدلس والكوربلوكس الأصلي مجانًا داخل هذه المابات",
+ "These maps let you wear shop items while you play there. It costs nothing, needs no VPN and no files, and is no risk for your account. Outside the map your own look comes back.": "هذه المابات تخليك تلبس أغراض المتجر وأنت داخلها. مجانًا، وبدون VPN ولا ملفات، وبدون خطر على حسابك. إذا طلعت من الماب يرجع شكلك.",
+ "The same two numbers work in Berry Avenue: Avatar, Menu, Equipped, Import ID.": "وفي ماب Berry Avenue الصق نفس الرقمين هنا: افتح Avatar ثم Menu ثم Equipped ثم Import ID.",
+ "Press Enter or / in the map, paste a word into the chat and send it. Send it again to take it off.": "داخل الماب افتح الشات بزر ‎/‎ والصق الأمر وأرسله. أرسله مرة ثانية عشان تشيله.",
+ "Open the avatar editor there, find Roblox Catalog ID and paste a number: the first is Headless, the second Korblox.": "افتح محرر الشخصية داخل الماب، وابحث عن Roblox Catalog ID والصق الرقم: الأول هدلس، والثاني كوربلوكس.",
+ "Roblox opened your leg and the empty head. If you still see no change, the map uses R15 bodies: try an R6 map.": "روبلوكس قرأ الرجل والرأس الفارغ. إذا ما تغير شيء فالماب يستخدم أجسام R15، جرّب ماب R6.",
+ "Roblox opened your leg, but not the head: that one comes from its servers. Look at your leg on an R6 map.": "روبلوكس قرأ الرجل لكن ما قرأ الرأس، لأنه يجيبه من سيرفراته. شوف رجلك في ماب R6.",
+ "Roblox opened the empty head, but not your leg.": "روبلوكس قرأ الرأس الفارغ لكن ما قرأ الرجل.",
+ "Roblox ran and opened none of these files, so this way does nothing on your version. Take it out and use the free maps above.": "روبلوكس اشتغل وما قرأ أي ملف منها، يعني هذه الطريقة ما تفيد على نسختك. أزلها واستخدم المابات المجانية فوق.",
+ "This disk does not note which files are read, so only your eyes can tell. Look at yourself on an R6 map.": "هذا القرص ما يسجل الملفات المقروءة، فتأكد بعينك. شوف شكلك في ماب R6.",
+ "In place: {} files. Close Roblox fully, open it, join an R6 map, then come back here: this line will say whether Roblox used them.": "وُضعت الملفات: {}. أغلق روبلوكس تمامًا وافتحه وادخل ماب R6، ثم ارجع هنا: هذا السطر يقول لك هل استخدمها روبلوكس."
 }
