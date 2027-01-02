@@ -1,5 +1,7 @@
 """Mouse pointers and crosshairs for Roblox, through Sober's own asset_overlay folder. Every picture is drawn here; nothing of Roblox's is copied."""
 import json
+import re
+import struct
 import zipfile
 
 from PySide6.QtCore import QBuffer, QIODevice, QPointF, QRectF, Qt
@@ -134,3 +136,73 @@ def put(style, color):
             buf.open(QIODevice.WriteOnly)
             draw(style, color, w, h).save(buf, "PNG")
             write_atomic(overlay() / n, bytes(buf.data()))
+
+
+# ------------------------------------------------ headless and korblox from the user's own file
+# An experiment: Roblox now loads the classic head, and perhaps the leg, from its servers, so this may change nothing.
+LEG, HEADS = "content/avatar/meshes/rightleg.mesh", "content/avatar/heads/"
+
+
+def _is_mesh(d):
+    if not re.match(rb"version \d\.\d\d\r?\n", d):
+        return False
+    if d.startswith(b"version 2.00\n"):          # the usual kind; its header says how long the file must be
+        if len(d) < 25:
+            return False
+        size, vertex, face, nv, nf = struct.unpack_from("<HBBII", d, 13)
+        return nv > 0 and len(d) == 13 + size + nv * vertex + nf * face
+    return True
+
+
+def _nothing():
+    """A triangle too small to see. An empty file could be refused, and the head would stay."""
+    points = b"".join(struct.pack("<8f4b4B", x, y, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 255, 255, 255, 0) for x, y in ((0, 0), (1e-4, 0), (0, 1e-4)))
+    return b"version 2.00\n" + struct.pack("<HBBII", 12, 40, 12, 3, 1) + points + struct.pack("<3I", 0, 1, 2)
+
+
+def _shape_note():
+    return data_dir() / "shape.json"
+
+
+def shape():
+    """The files this app replaced for the headless and korblox try."""
+    try:
+        return [str(n) for n in json.loads(_shape_note().read_text("utf-8"))]
+    except (OSError, ValueError, TypeError):
+        return []
+
+
+def put_shape(path):
+    """Put the user's leg and an empty head in front of Roblox's files. Returns (leg replaced, heads replaced)."""
+    with open(path, "rb") as f:
+        leg = f.read(5_000_001)
+    if len(leg) > 5_000_000 or not _is_mesh(leg):
+        raise ValueError(T("This is not a whole Roblox .mesh file."))
+    apk = _apk()
+    if not apk:
+        raise ValueError(T("Roblox's own files were not found. Open Roblox in Sober once, then come back."))
+    try:
+        with zipfile.ZipFile(apk) as z:
+            names = [n[7:] for n in z.namelist() if n.startswith("assets/")]
+    except zipfile.BadZipFile as e:
+        raise ValueError(str(e)) from None
+    legs = [n for n in names if n.lower() == LEG]
+    heads = [n for n in names if n.lower().startswith(HEADS) and n.lower().endswith(".mesh")]
+    if not legs and not heads:
+        raise ValueError(T("This version of Roblox no longer holds these files, so there is nothing to replace."))
+    mine = set(shape())
+    if any((overlay() / n).exists() and n not in mine for n in legs + heads):
+        raise ValueError(T("Another tool already replaced these files. Remove its look first."))
+    clear_shape()
+    write_json(_shape_note(), legs + heads)          # noted first, so it can always be undone
+    for n in legs + heads:
+        write_atomic(overlay() / n, leg if n in legs else _nothing())
+    return len(legs), len(heads)
+
+
+def clear_shape():
+    for n in shape():
+        p = overlay() / n
+        if overlay().resolve() in p.resolve().parents:
+            p.unlink(missing_ok=True)
+    _shape_note().unlink(missing_ok=True)

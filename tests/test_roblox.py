@@ -206,6 +206,40 @@ def test_shapes_of_an_older_version_are_taken_out(home):
     assert not old.exists() and looks.made() == {}
 
 
+def test_own_body_file(home, tmp_path):
+    good = tmp_path / "rightleg.mesh"
+    good.write_bytes(looks._nothing())
+    with pytest.raises(ValueError, match="Open Roblox"):
+        looks.put_shape(good)
+    apk = home / ".var/app/org.vinegarhq.Sober/data/sober/packages/x/com.roblox.client/base.apk"
+    apk.parent.mkdir(parents=True)
+
+    def pack(*names):
+        with zipfile.ZipFile(apk, "w") as z:
+            for n in names:
+                z.writestr("assets/content/" + n, "x")
+    pack("textures/a.png")
+    with pytest.raises(ValueError, match="no longer holds"):
+        looks.put_shape(good)
+    pack("avatar/meshes/rightleg.mesh", "avatar/meshes/leftleg.mesh", "avatar/heads/head.mesh", "avatar/heads/headA.mesh")
+    bad = tmp_path / "cut.mesh"
+    for data in (b"", b"<html>", looks._nothing()[:-4]):
+        bad.write_bytes(data)
+        with pytest.raises(ValueError, match="whole"):
+            looks.put_shape(bad)
+    assert looks.put_shape(good) == (1, 2) and looks.put_shape(good) == (1, 2)          # again with another file is fine
+    assert len(list(looks.overlay().rglob("*.mesh"))) == 3
+    looks.retire()                                       # the clean-up of old versions leaves it alone
+    assert len(looks.shape()) == 3
+    looks.clear_shape()
+    assert not list(looks.overlay().rglob("*.mesh")) and looks.shape() == []
+    foreign = looks.overlay() / looks.LEG
+    foreign.write_text("someone else's")
+    with pytest.raises(ValueError, match="Another tool"):
+        looks.put_shape(good)
+    assert foreign.read_text() == "someone else's"
+
+
 # ---------------------------------------------------------------- Roblox's own settings, flags, words
 def test_own_settings(home):
     f = home / ".var/app/org.vinegarhq.Sober/data/sober/appData/GlobalBasicSettings_13.xml"

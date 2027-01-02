@@ -880,7 +880,12 @@ class FlagsPage(Page):
                    label(t("Shown in maps that do not bring a sky of their own, from the next start of Roblox. Only you see it."), "sub", True))
         self.shop = Glass(gap=10)
         self.fill_shop(None, None)
-        col = column(light, heaven, card, self.shop, gap=12)
+        own, self.shape_s = Glass(gap=10), State("info", "", wrap=True)
+        self.shape_b = button(t("Take it out"), self.drop_shape, "trash")
+        own.add(label(t("Try your own Korblox file"), "head"),
+                label(t("Puts your rightleg.mesh and an empty head in front of Roblox's files. Only you would see it, only on R6 maps, and other players with the plain body can look the same. Roblox now loads heads from its servers, so it may change nothing."), "sub", True),
+                row(button(t("Choose rightleg.mesh and try"), self.try_shape, "import", "main"), self.shape_b, None), self.shape_s)
+        col = column(light, heaven, card, self.shop, own, gap=12)
         col.addStretch(1)
         col.setContentsMargins(0, 0, 0, 0)
         w.setLayout(col)
@@ -982,7 +987,7 @@ class FlagsPage(Page):
     def fill_shop(self, found, err):
         empty(self.shop.box)
         self.shop.add(label(t("Headless and Korblox"), "head"),
-                      label(t("The real ones are Robux bundles, and no file on your computer can put them on: Roblox loads bodies from its servers. These are cheap lookalikes from Roblox's own shop. You buy one once, everybody sees it in every map, and it is no risk for your account."), "sub", True))
+                      label(t("The real ones are Robux bundles. These are cheap lookalikes from Roblox's own shop. You buy one once, everybody sees it in every map, and it is no risk for your account."), "sub", True))
         if err:
             self.shop.add(State("warn", t("The shop did not answer. Try again later."), wrap=True))
         for k, items in (found or {}).items():
@@ -995,8 +1000,22 @@ class FlagsPage(Page):
                 h.setStretch(1, 1)
                 self.shop.add(h)
 
+    def try_shape(self):
+        d = Path.home() / "Downloads"
+        f, _ = QFileDialog.getOpenFileName(self, t("Choose rightleg.mesh and try"), str(d if d.is_dir() else Path.home()), "Roblox mesh (*.mesh)")
+        if f and (looks.shape() or self.sure()):
+            self.ctx.attempt(lambda: looks.put_shape(f), t("Saved. It takes effect the next time Roblox starts."))
+        self.show_looks()
+
+    def drop_shape(self):
+        self.ctx.attempt(looks.clear_shape, t("Saved. It takes effect the next time Roblox starts."))
+        self.show_looks()
+
     def show_looks(self):
         self.show_sky()
+        on = looks.shape()
+        self.shape_b.setEnabled(bool(on))
+        self.shape_s.put("yes" if on else "info", t("In place: {} files. Close Roblox fully and open it again. If nothing changes, Roblox takes the body from its servers and no file can help.", len(on)) if on else t("Not in use."))
         for k, b in self.look_t.items():
             b.setChecked(k == looks.now())
             if k:
